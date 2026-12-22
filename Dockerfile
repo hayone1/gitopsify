@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -o /out/gitopsify ./cmd/gitopsify
 
 FROM --platform=$BUILDPLATFORM alpine:3.20 AS tools
-ARG TARGETARCH HELM_VERSION=v3.19.0 KUBECTL_VERSION=v1.34.1
+ARG TARGETARCH HELM_VERSION=v3.19.5 KUBECTL_VERSION=v1.34.13
 RUN apk add --no-cache curl \
  && curl -fsSL "https://get.helm.sh/helm-$HELM_VERSION-linux-$TARGETARCH.tar.gz" | tar -xz -C /tmp \
  && mv "/tmp/linux-$TARGETARCH/helm" /usr/local/bin/helm \
