@@ -273,7 +273,7 @@ In a pipeline (GitHub Actions):
 - run: gitopsify export --no-input --install      # installs the pinned provider
   env:
     GRAFANA_OPS_AUTH: ${{ secrets.GRAFANA_OPS_AUTH }}
-- uses: peter-evans/create-pull-request@v7         # a PR with what changed in Grafana
+- uses: peter-evans/create-pull-request@v8         # a PR with what changed in Grafana
   with:
     title: Grafana changes
 ```
