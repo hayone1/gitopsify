@@ -13,7 +13,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/hayone1/gitopsify/internal/cli.Version=$VERSION -X github.com/hayone1/gitopsify/internal/cli.Commit=$COMMIT -X github.com/hayone1/gitopsify/internal/cli.Date=$DATE" \
       -o /out/gitopsify ./cmd/gitopsify
 
-FROM --platform=$BUILDPLATFORM alpine:3.20 AS tools
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS tools
 ARG TARGETARCH HELM_VERSION=v3.19.5 KUBECTL_VERSION=v1.34.13
 RUN apk add --no-cache curl \
  && curl -fsSL "https://get.helm.sh/helm-$HELM_VERSION-linux-$TARGETARCH.tar.gz" | tar -xz -C /tmp \
@@ -21,7 +21,7 @@ RUN apk add --no-cache curl \
  && curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$TARGETARCH/kubectl" \
  && chmod +x /usr/local/bin/kubectl
 
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates git openssh-client \
  && adduser -D -u 10001 gitopsify
 COPY --from=tools /usr/local/bin/helm /usr/local/bin/kubectl /usr/local/bin/
