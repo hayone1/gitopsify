@@ -75,7 +75,7 @@ Each archive and package also has an SBOM (`<file>.sbom.json`, SPDX).
 ## Docker
 
 ```sh
-docker run --rm --user "$(id -u):$(id -g)" -v ~/.kube:/.kube:ro \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro \
   -v "$PWD:/work" hayone/gitopsify scan
 ```
 

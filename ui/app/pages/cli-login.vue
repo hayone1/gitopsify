@@ -11,20 +11,23 @@ interface Pending {
 }
 
 const pending = ref<Pending | null>(null)
-const state = ref<'loading' | 'waiting' | 'none' | 'code' | 'done' | 'canceled'>('loading')
+const state = ref<'loading' | 'waiting' | 'none' | 'code' | 'done' | 'canceled' | 'down'>('loading')
 const code = ref('')
 const busy = ref(false)
 const failed = ref('')
 const copied = ref(false)
 
-onMounted(async () => {
+onMounted(load)
+async function load() {
+  state.value = 'loading'
   try {
     pending.value = await $fetch<Pending>('/api/v1/auth/cli')
     state.value = 'waiting'
-  } catch {
-    state.value = 'none'
+  } catch (e: unknown) {
+    // Only a 404 means that nothing is waiting.
+    state.value = (e as { statusCode?: number }).statusCode === 404 ? 'none' : 'down'
   }
-})
+}
 
 async function answer(confirm: boolean) {
   busy.value = true
@@ -113,6 +116,11 @@ async function copy() {
         title="Canceled"
         description="The command line wasn't signed in. You can close this tab."
       />
+
+      <template v-else-if="state === 'down'">
+        <UAlert color="warning" variant="subtle" icon="i-lucide-circle-alert" title="The server isn't available" />
+        <UButton class="self-start" icon="i-lucide-rotate-cw" label="Try again" @click="load" />
+      </template>
 
       <UAlert
         v-else

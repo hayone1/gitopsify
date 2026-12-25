@@ -350,8 +350,8 @@ jobs:
 ## Docker
 
 ```sh
-docker run --rm --user "$(id -u):$(id -g)" -v ~/.kube:/.kube:ro hayone/gitopsify scan
-docker run --rm --user "$(id -u):$(id -g)" -v ~/.kube:/.kube:ro -v "$PWD:/work" hayone/gitopsify generate --tool flux --repo-url ...
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro hayone/gitopsify scan
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro -v "$PWD:/work" hayone/gitopsify generate --tool flux --repo-url ...
 docker run --rm -v "$PWD:/work" hayone/gitopsify scan --from-file dump.yaml
 ```
 
