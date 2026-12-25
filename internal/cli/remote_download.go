@@ -19,9 +19,9 @@ func newRunDownload(o *options, rf *remoteFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "download <id>",
 		Short: "Download the files a run wrote",
-		Long: `Downloads the files a migration or export wrote on the server into a new
-directory (-o; default <name>-<id>). Secret values the server keeps (git-ignored
-files) aren't included.`,
+		Long: `Download the files that a migration or export wrote on the server. They are
+written to a new directory, which is named <name>-<id> unless you set --output.
+Git-ignored files with secret values stay on the server and are not included.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -45,7 +45,7 @@ files) aren't included.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVarP(&dir, "output", "o", "", "directory to write into; must be new or empty (default <name>-<id>)")
+	cmd.Flags().StringVarP(&dir, "output", "o", "", "directory to write to. Must be new or empty (default <name>-<id>)")
 	return cmd
 }
 

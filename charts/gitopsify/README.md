@@ -48,44 +48,48 @@ ingress:
   tls: [{secretName: gitopsify-tls, hosts: [gitopsify.example.com]}]
 ```
 
-Register `https://gitopsify.example.com/api/v1/auth/callback` as the
-client's redirect URL at your identity provider.
+At your identity provider, register
+`https://gitopsify.example.com/api/v1/auth/callback` as the redirect URL of the
+client.
 
 ## What it runs
 
-- **Pod security:** one replica, non-root, with a read-only root file
-  system, no capabilities and the RuntimeDefault seccomp profile.
-- **Its own cluster:** available as `in-cluster`. Its ServiceAccount may
-  list and watch every resource and write nothing (`rbac.clusterReader`).
-  With `inCluster.impersonate`, it reads as the signed-in person instead.
-- **Storage:** a PersistentVolumeClaim keeps runs and the audit log. With
-  `storage.type: postgres`, `replicaCount` can be above 1.
+The chart runs one replica by default. The pod runs as a non-root user with a
+read-only root file system, no capabilities and the RuntimeDefault seccomp profile.
+
+The cluster that gitopsify runs in is available as `in-cluster`. The ServiceAccount
+can list and watch every resource but cannot write anything (`rbac.clusterReader`).
+If you set `inCluster.impersonate`, the cluster is read as the signed-in person
+instead.
+
+Runs and the audit log are stored in a PersistentVolumeClaim. To use a `replicaCount`
+above 1, set `storage.type: postgres`.
 
 ## Main values
 
-| Value | Default | What it does |
+| Value | Default | Description |
 |---|---|---|
-| `server.externalURL` | `""` | The address people reach gitopsify at (required with OIDC) |
-| `server.auth.oidc.issuer`, `.clientID` | `""`, `gitopsify` | The identity provider |
-| `server.rbac.bindings` | `[]` | Roles by group or user, per cluster and tool |
-| `server.clusters` | `[]` | Other clusters, with credentials mounted through `extraVolumes` |
-| `server.git.repositories`, `.credentials` | `[]` | The repositories runs may push to, and the tokens for them |
-| `server.trustedProxies` | `[]` | The ingress controller's addresses, so the audit log sees clients |
-| `secrets.sessionKey`, `.oidcClientSecret`, `.existingSecret` | generated, `""`, `""` | Session key and OIDC client secret (set the key with Argo CD or Flux) |
+| `server.externalURL` | `""` | URL that users open gitopsify at. Required with OIDC |
+| `server.auth.oidc.issuer`, `.clientID` | `""`, `gitopsify` | Identity provider and client ID |
+| `server.rbac.bindings` | `[]` | Roles for groups and users, per cluster and tool |
+| `server.clusters` | `[]` | Other clusters. Mount their credentials with `extraVolumes` |
+| `server.git.repositories`, `.credentials` | `[]` | Repositories that runs may push to, and the tokens for them |
+| `server.trustedProxies` | `[]` | Addresses of the ingress controller. Needed to record client addresses in the audit log |
+| `secrets.sessionKey`, `.oidcClientSecret`, `.existingSecret` | generated, `""`, `""` | Session key and OIDC client secret. Set the session key if you deploy with Argo CD or Flux |
 | `storage.type` | `file` | `file` (one replica) or `postgres` (high availability) |
-| `storage.postgres.existingSecret`, `.url` | `""` | The database connection string |
-| `replicaCount` | `1` | More than one needs `storage.type: postgres` |
-| `inCluster.enabled`, `.impersonate` | `true`, `false` | This cluster as a source, read as the ServiceAccount or as each person |
-| `ingress.enabled` | `false` | An Ingress for `ingress.host` |
-| `metrics.serviceMonitor.enabled` | `false` | A Prometheus Operator ServiceMonitor |
-| `opentelemetry.endpoint` | `""` | An OTLP/HTTP collector for traces, metrics and logs |
-| `networkPolicy.enabled` | `false` | Ingress only from `networkPolicy.ingressNamespaces` |
-| `persistence.size` | `10Gi` | The data volume |
+| `storage.postgres.existingSecret`, `.url` | `""` | Connection string of the database |
+| `replicaCount` | `1` | Number of replicas. More than one needs `storage.type: postgres` |
+| `inCluster.enabled`, `.impersonate` | `true`, `false` | Use this cluster as a source, and read it as the signed-in person instead of the ServiceAccount |
+| `ingress.enabled` | `false` | Create an Ingress for `ingress.host` |
+| `metrics.serviceMonitor.enabled` | `false` | Create a ServiceMonitor for the Prometheus Operator |
+| `opentelemetry.endpoint` | `""` | URL of an OTLP/HTTP collector for traces, metrics and logs |
+| `networkPolicy.enabled` | `false` | Only allow ingress traffic from `networkPolicy.ingressNamespaces` |
+| `persistence.size` | `10Gi` | Size of the data volume |
 
-`values.yaml` documents every value.
+See `values.yaml` for all values.
 
 ## Documentation
 
-- [Web UI and server guide](https://github.com/hayone1/gitopsify/blob/main/docs/web-ui.md): configuration, roles, clusters, security, high availability
-- [Observability](https://github.com/hayone1/gitopsify/blob/main/docs/observability.md)
-- [gitopsify](https://github.com/hayone1/gitopsify#readme): the CLI and what it generates
+* [Web UI and server guide](https://github.com/hayone1/gitopsify/blob/main/docs/web-ui.md) for configuration, roles, clusters, security and high availability
+* [Observability](https://github.com/hayone1/gitopsify/blob/main/docs/observability.md)
+* [gitopsify](https://github.com/hayone1/gitopsify#readme) for the CLI and what it generates

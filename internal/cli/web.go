@@ -30,12 +30,11 @@ func newUI(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ui",
 		Short: "Run the web UI on your machine",
-		Long: `Starts the web UI on localhost for you alone and opens it in the browser. It uses
-the clusters of your kubeconfig, as the CLI does, and keeps its runs in
---data-dir.
+		Long: `Start the web UI on localhost and open it in the browser. It uses the clusters
+in your kubeconfig, like the CLI, and stores its runs in --data-dir.
 
-For a shared, multi-user server with single sign-on, roles and an audit log,
-run gitopsify server (or the Helm chart) instead.`,
+To run a shared server for several users with single sign-on, roles and an audit
+log, use "gitopsify server" or the Helm chart.`,
 		Example: `  gitopsify ui
   gitopsify ui --listen 127.0.0.1:8080 --no-browser`,
 		Args: cobra.NoArgs,
@@ -94,10 +93,10 @@ run gitopsify server (or the Helm chart) instead.`,
 			return srv.ListenAndServe(ctx, ln)
 		},
 	}
-	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:0", "address to listen on (localhost only; port 0 picks a free one)")
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "where runs are kept (default: the user cache directory)")
+	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1:0", "address to listen on. Must be on localhost. Port 0 selects a free port")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "directory to store runs in (default: a directory in the user cache directory)")
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "print the address instead of opening the browser")
-	cmd.Flags().StringVar(&kubeconfig, "kubeconfig", "", "kubeconfig whose contexts the UI offers (default: KUBECONFIG or ~/.kube/config)")
+	cmd.Flags().StringVar(&kubeconfig, "kubeconfig", "", "kubeconfig with the contexts to show in the UI (default: $KUBECONFIG or ~/.kube/config)")
 	return cmd
 }
 
@@ -151,14 +150,15 @@ func newServer(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Run the web UI and API as a server for a team",
-		Long: `Runs gitopsify's web UI and API for a team: people sign in with OpenID Connect
-(Dex, Keycloak, Okta, Entra ID, Google...), get roles per cluster from their
-groups, and every action lands in an audit log. Runs (scans and migrations)
-work in the background and are kept in the data directory.
+		Long: `Run the web UI and API for several users. Users sign in with OpenID Connect
+(Dex, Keycloak, Okta, Entra ID, Google and others) and get roles per cluster
+from their groups. All actions are written to an audit log. Scans, migrations
+and exports run in the background and are stored in the data directory, or in
+PostgreSQL if it is configured.
 
-The configuration is a Server resource (--config, default
-/etc/gitopsify/server.yaml); docs/web-ui.md describes it, and the Helm chart in
-charts/gitopsify deploys it in a cluster.`,
+The server is configured with a Server resource, which is read from --config
+(default /etc/gitopsify/server.yaml). See docs/web-ui.md for the settings. To
+run the server in a cluster, use the Helm chart in charts/gitopsify.`,
 		Example: `  gitopsify server --config server.yaml
   gitopsify server token --name ci --role operator`,
 		Args: cobra.NoArgs,
@@ -197,9 +197,11 @@ func newServerToken() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "token",
 		Short: "Create an API token",
-		Long: `Prints a new API token and the spec.auth.tokens entry that admits it. The server
-stores only the token's SHA-256; keep the token itself in your CI's secrets and
-send it as "Authorization: Bearer <token>".`,
+		Long: `Create an API token, and print it with the entry to add to spec.auth.tokens in
+the Server resource.
+
+The server only stores the SHA-256 hash of the token. Store the token itself as
+a secret in your CI system, and send it as "Authorization: Bearer <token>".`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if role != config.RoleViewer && role != config.RoleOperator && role != config.RoleAdmin {
@@ -217,8 +219,8 @@ send it as "Authorization: Bearer <token>".`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "automation", "the token's name, as the audit log shows it")
-	cmd.Flags().StringVar(&role, "role", config.RoleOperator, "viewer, operator or admin")
+	cmd.Flags().StringVar(&name, "name", "automation", "name of the token, shown in the audit log")
+	cmd.Flags().StringVar(&role, "role", config.RoleOperator, "role of the token: viewer, operator or admin")
 	cmd.Flags().StringSliceVar(&clusters, "cluster", nil, "limit the token to these clusters (globs)")
 	cmd.Flags().StringSliceVar(&tools, "tool", nil, "limit the token to these tools (globs)")
 	return cmd

@@ -41,15 +41,18 @@ func newDoctor(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check your tools, configuration and cluster access",
-		Long: `Checks, without changing anything:
+		Long: `Check that gitopsify has what it needs to run. Nothing is changed.
+
+The following is checked:
   - the configuration file
-  - the tools gitopsify calls: git, helm, kubectl or kustomize, sops
-  - the source cluster: connection, how you authenticate, who you are and
-    whether you may read everything
-  - each environment's cluster: the same, and whether you may install Argo CD
-    or Flux there (cluster-admin), and the sealed-secrets controller
-  - the Git repositories: whether they can be reached with your credentials
-Exits with status 1 when a check fails.`,
+  - the tools that gitopsify calls: git, helm, kubectl or kustomize, and sops
+  - the source cluster: the connection, how you authenticate, your user and
+    whether you can read all objects
+  - the cluster of each environment: the same, whether you can install Argo CD
+    or Flux (cluster-admin), and the sealed-secrets controller
+  - the Git repositories: whether your credentials can access them
+
+The command exits with status 1 if a check fails.`,
 		Example: "  gitopsify doctor\n  gitopsify doctor --env uat --target-kubeconfig ~/.kube/uat.yaml",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

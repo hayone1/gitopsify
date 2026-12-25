@@ -10,7 +10,8 @@ added by a provider.
 ```
 
 The generated Terraform imports the existing objects, so the first plan does not
-create or change them.
+create or change them. Grafana contact points with secrets are an exception. See
+[Secrets](#secrets).
 
 ## Installing a provider
 
@@ -23,36 +24,45 @@ gitopsify provider info grafana           # settings, kinds, outputs
 gitopsify provider list                   # what's installed (and on your PATH)
 ```
 
-`install` downloads the release for your machine from GitHub, checks it against
-the release's checksums, makes sure it runs, and only then replaces the
-installed version. It uses `GITHUB_TOKEN` (or `GH_TOKEN`) when set, for private
-repositories and GitHub's rate limits. Providers not in the index install by
-source: `gitopsify provider install acme/keycloak`. Providers run
-with your permissions, so only install providers you trust.
+`install` downloads the release for your platform from GitHub, verifies its checksum and checks
+that it runs. The installed version is only replaced if this succeeds. For private repositories,
+or if you hit GitHub's rate limits, set `GITHUB_TOKEN` or `GH_TOKEN`.
+
+To install a provider that is not in the index, use its source:
+`gitopsify provider install acme/keycloak`.
+
+> **Warning:** Providers run with your permissions. Only install providers you trust.
 
 | Provider | Reads | Repository |
 |---|---|---|
 | `grafana` | Organizations, folders, dashboards, library panels, data sources, teams, playlists, alerting (templates, mute timings, contact points, notification policies, rule groups) | [hayone1/gitopsify-provider-grafana](https://github.com/hayone1/gitopsify-provider-grafana) |
 
-To write one: [writing-providers.md](writing-providers.md).
+To add support for another tool, see [Writing a provider](writing-providers.md).
 
 ## A first export
 
-On a terminal, `gitopsify export` asks what it needs:
+Run `gitopsify export` in a terminal:
 
 ```sh
 gitopsify export
 ```
 
-It picks (or installs) the provider, asks for the connection (taking what the
-environment already has: `GRAFANA_URL`, `GRAFANA_AUTH`), checks it, then asks
-which organizations, which kinds of objects, Terraform and/or Crossplane,
-whether to **adopt** the objects or **replicate** them elsewhere, whether to
-pick individual objects, and where to write. It shows what it will write,
-writes it, and offers to save your answers to `gitopsify-grafana.yaml` so the
-same export can run again in CI.
+It starts a wizard that asks for:
 
-The same without questions:
+1. The provider, which it installs if needed.
+2. The connection settings. It uses `GRAFANA_URL` and `GRAFANA_AUTH` if they are set, and then
+   checks the connection.
+3. The organizations and the kinds of objects to export.
+4. The output format: Terraform, Crossplane or both.
+5. Whether to adopt the objects or replicate them elsewhere. See
+   [Adopt or replicate](#adopt-or-replicate).
+6. Whether to pick individual objects.
+7. The output directory.
+
+The wizard shows what it will write before it writes the files. It then offers to save your
+answers to `gitopsify-grafana.yaml`, so that you can run the same export in CI.
+
+To run the same export without the wizard:
 
 ```sh
 export GRAFANA_URL=https://grafana.example.com
@@ -60,11 +70,15 @@ export GRAFANA_AUTH=admin:...          # a server admin, to export every organiz
 gitopsify export grafana --no-input --to terraform,crossplane -o grafana
 ```
 
-Then read `grafana/EXPORT_REPORT.md`: what was exported, what was left out and
-why (provisioned dashboards, integrations the provider doesn't map yet),
-secrets you need to provide, and the next steps.
+Then read `grafana/EXPORT_REPORT.md`. It lists:
 
-## What you get
+* What was exported
+* What was left out and why, such as provisioned dashboards and integrations that the provider
+  does not support yet
+* The secrets that you need to provide
+* The next steps
+
+## Generated files
 
 ```text
 grafana/
@@ -86,13 +100,17 @@ grafana/
   .gitignore                 # secrets, Terraform state
 ```
 
-Each organization (Grafana's partitions; a Keycloak provider would use realms)
-gets its own Terraform state and its own Kustomization and namespace. Objects
-reference each other: a dashboard's `folder = grafana_folder.kubernetes.uid` in
-Terraform, `folderRef: {name: kubernetes}` in Crossplane. Big JSON documents
-(dashboards) are files that Terraform reads with `file()`.
+Each Grafana organization gets its own Terraform state, and its own Kustomization and namespace.
+Other tools can be divided differently. A Keycloak provider would use realms, for example.
+gitopsify calls these partitions.
+
+Objects refer to each other. For example, a dashboard has `folder = grafana_folder.kubernetes.uid`
+in Terraform and `folderRef: {name: kubernetes}` in Crossplane. Large JSON documents, such as
+dashboards, are separate files that Terraform reads with `file()`.
 
 ### Terraform
+
+You need Terraform 1.7 or OpenTofu 1.10, or later.
 
 ```sh
 cd grafana/terraform/default/main-org
@@ -101,13 +119,13 @@ GRAFANA_AUTH=admin:... terraform plan   # only imports
 terraform apply
 ```
 
-Every `<kind>.tf` ends with `import` blocks for the objects that were read, so
-the first apply adopts them. Needs Terraform 1.7 or OpenTofu 1.10, or later. State is
-local unless you configure a backend (below).
+Every `<kind>.tf` file ends with `import` blocks for the objects that were read, so the first
+apply adopts them. The state is stored locally unless you configure a backend. See
+[CI and the export file](#ci-and-the-export-file).
 
 ### Crossplane
 
-Crossplane 2.0 or later (namespaced managed resources):
+You need Crossplane 2.0 or later, because the output uses namespaced managed resources.
 
 ```sh
 kubectl apply -k grafana/crossplane/setup
@@ -119,12 +137,13 @@ kubectl apply --server-side -k grafana/crossplane
 kubectl get managed -A
 ```
 
-While adopting, `components/observe-only` makes every managed resource only
-observe its object: Crossplane reads and changes nothing, which is how you
-check the mapping without a plan step. When everything is Ready and Synced,
-remove the component from `crossplane/kustomization.yaml` and apply again.
-The managed resources never delete what they adopted (no `Delete` management
-policy) unless you add it.
+When you adopt objects, `components/observe-only` sets every managed resource to only observe its
+object. Crossplane then reads the objects and does not change them. Crossplane has no plan step,
+so you can use this to check the mapping. When everything is Ready and Synced, remove the
+component from `crossplane/kustomization.yaml` and apply again.
+
+The managed resources never delete the objects that they adopted, because their management
+policies do not include `Delete`. You can add it if you want Crossplane to delete them.
 
 ## Adopt or replicate
 
@@ -136,19 +155,22 @@ policy) unless you add it.
 
 ## Secrets
 
-Secret values are never written to files that are tracked by Git:
+Secret values are never written to files that are tracked by Git.
 
-- Values the tool returns (a Slack webhook URL, a webhook password) become
-  sensitive Terraform variables and Kubernetes Secrets referenced by
-  `*SecretRef` fields. With `--secret-values local` their values are written to
-  git-ignored files (`*.secrets.auto.tfvars`, which Terraform loads by itself,
-  and `.secrets/`); by default you set them yourself (`TF_VAR_...`, the report
-  lists them).
-- Values the tool never returns (data source passwords) are left out and listed
-  in the report, so the first plan stays clean. Add them when you want the
-  configuration to manage them.
-- Grafana doesn't give Terraform secret settings back either, so contact points
-  with secrets show an in-place update with the same values on the first plan.
+Values that the tool returns, such as a Slack webhook URL or a webhook password, become sensitive
+Terraform variables and Kubernetes Secrets that are referenced by `*SecretRef` fields. By default,
+you set the values yourself with `TF_VAR_...`, and the report lists them. With
+`--secret-values local`, the values are written to files that are ignored by Git:
+
+* `*.secrets.auto.tfvars`, which Terraform loads automatically
+* `.secrets/`
+
+Values that the tool never returns, such as data source passwords, are left out and listed in the
+report. The first plan then has no changes for them. Add the values if you want to manage them with
+the configuration.
+
+Grafana also does not return secret settings to Terraform. On the first plan, contact points with
+secrets therefore show an in-place update with the same values.
 
 ## Choosing what to export
 
@@ -160,47 +182,43 @@ gitopsify export grafana --exclude 'Dashboard/*/scratch-*'
 gitopsify export grafana --dry-run                                     # show, don't write
 ```
 
-Objects are addressed as `<Kind>/<organization>/<name>`, with the names shown
-by `--dry-run` (lowercase, dashes). `--include` pulls in what the objects
-reference unless `--no-deps`.
+The address of an object is `<Kind>/<organization>/<name>`. Names are lowercase with dashes, as shown
+by `--dry-run`. `--include` also exports the objects that the selected objects refer to, unless you
+use `--no-deps`.
 
-A selection adds objects; it never takes away what an earlier export already
-manages. Export one dashboard into a directory that already holds the rest and
-the rest stays. To stop managing objects the selection leaves out, add
-`--prune`: Terraform then forgets them (removed blocks) and their Crossplane
-files go away.
+A selection does not remove objects from an earlier export. For example, if you export one dashboard
+into a directory that already has others, the others stay. To stop managing the objects that are not
+selected, use `--prune`. Terraform then forgets them (with `removed` blocks), and their Crossplane
+files are deleted.
 
 ## Exporting again
 
-Run the same export again to pick up what changed in the tool; the
-configuration follows. When you export again:
+Run the same export again to update the configuration with changes that were made in the tool.
 
-- Names stay the same when objects are renamed (they're recorded in
-  `.gitopsify/export.json`), so a renamed dashboard doesn't become a new
-  resource.
-- Objects that are no longer exported (deleted in the tool, or no longer
-  selected) get a `removed { lifecycle { destroy = false } }` block: Terraform
-  forgets them and never deletes them.
-- An export only rewrites what it read: other organizations, kinds and formats
-  stay as they are, and objects exported before stay exported until they're
-  deleted in the tool or you `--prune`.
-- If the provider can't read something (an API error, a missing permission), the
-  export fails (exit code 3) instead of treating those objects as deleted.
-  `--allow-partial` writes the rest and keeps the previous files of what
-  couldn't be read.
+* Names stay the same when an object is renamed, because they are stored in
+  `.gitopsify/export.json`. A renamed dashboard does not become a new resource.
+* Objects that are no longer exported, because they were deleted in the tool or are no longer
+  selected, get a `removed { lifecycle { destroy = false } }` block. Terraform forgets them and never
+  deletes them.
+* An export only changes the files for what it read. Other organizations, kinds and formats are not
+  changed. Objects that were exported before stay exported until they are deleted in the tool or you
+  use `--prune`.
+* If the provider cannot read something, for example because of an API error or a missing
+  permission, the export fails with exit code 3 and does not treat the objects as deleted. Use
+  `--allow-partial` to write the rest and keep the previous files of what could not be read.
 
-Edits you make to generated files are overwritten by the next export, which
-warns about every generated file that changed since it wrote it. Keep your own
-changes in separate files in the same directories: gitopsify only touches the
-files it wrote, and adds its lines to an existing `.gitignore` instead of
-replacing it.
+If you edit a generated file, the next export overwrites your changes. It prints a warning for every
+generated file that changed since it was written. Keep your own changes in separate files in the same
+directories. gitopsify only changes the files that it wrote. If there is already a `.gitignore`, it
+adds its lines to the file and does not replace it.
 
 ## CI and the export file
 
-`gitopsify-<provider>.yaml` holds the choices; commit it, and run
-`gitopsify export --no-input` anywhere. Like gitopsify's other files it's a
-resource in the Kubernetes style (`apiVersion`, `kind`, `metadata`, `spec`),
-validated by [a JSON Schema](gitopsify-export.schema.json):
+`gitopsify-<provider>.yaml` contains the settings of an export. Commit it, and use
+`gitopsify export --no-input` to run the export anywhere.
+
+Like gitopsify's other files, it is a resource in the Kubernetes style (`apiVersion`, `kind`,
+`metadata`, `spec`). It is validated with [a JSON Schema](gitopsify-export.schema.json):
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/hayone1/gitopsify/main/docs/gitopsify-export.schema.json
@@ -242,8 +260,8 @@ spec:
       managementPolicies: [Observe, Create, Update]
 ```
 
-The same file can be JSON, or HCL (`gitopsify-grafana.hcl`, written with
-attributes as in the JSON form):
+You can also write the file in JSON or HCL. In HCL (`gitopsify-grafana.hcl`), use attributes as in the
+JSON form:
 
 ```hcl
 apiVersion = "gitopsify.io/v1alpha1"
@@ -256,16 +274,20 @@ spec = {
 }
 ```
 
-One file can hold several resources (YAML documents separated by `---`, a JSON
-array or `kind: List`, or `items = [...]` in HCL), for example the cluster
-migration and an export per tool; `gitopsify export <provider>` picks the
-export of that provider. Flags override the file. Saving (`--save`, or the
-wizard's offer) in a YAML file that holds other resources replaces only that
-export's document and leaves the rest as it was, comments included; a JSON or
-HCL file that holds other resources isn't rewritten, and the export is saved
-to `gitopsify-<provider>.yaml` instead, with a warning.
+Flags override the settings in the file.
 
-In a pipeline (GitHub Actions):
+### Multiple resources in one file
+
+A file can contain several resources, for example the cluster migration and an export for each tool.
+In YAML, separate the documents with `---`. In JSON, use an array or `kind: List`. In HCL, use
+`items = [...]`. `gitopsify export <provider>` uses the export of that provider.
+
+You can save an export with `--save` or from the wizard. If the YAML file contains other resources,
+only the document of that export is replaced. The other documents and their comments are not changed.
+JSON and HCL files that contain other resources are not changed. The export is then saved to
+`gitopsify-<provider>.yaml`, and gitopsify prints a warning.
+
+### GitHub Actions
 
 ```yaml
 - run: curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh
@@ -277,16 +299,22 @@ In a pipeline (GitHub Actions):
     title: Grafana changes
 ```
 
-Exit codes: 0 written, 1 error, 3 the provider couldn't read everything.
+### Exit codes
+
+| Code | Description |
+|---|---|
+| 0 | The files were written |
+| 1 | An error occurred |
+| 3 | The provider could not read everything |
 
 ## Troubleshooting
 
 | Message | What to do |
 |---|---|
-| `provider grafana isn't installed` | `gitopsify provider install grafana`, or `--install` with a pinned version |
-| `token refused` / `Grafana refused the credentials` | Check `GRAFANA_AUTH`: `user:password` or a service account token |
-| A token sees one organization | Use a server admin's `user:password` to export every organization, or one instance per organization with its own token |
-| `couldn't read ... HTTP 403` | The credentials lack a permission (alerting needs an Admin); fix it or `--allow-partial` |
-| `... is a secret; write it as {env: ...}` | Secrets in the export file are references, not values |
-| `holds no earlier export; use --force` | The output directory has other files; pick an empty one or `--force` |
-| The first plan updates a contact point | Grafana doesn't return its secret settings to Terraform; the update writes the same values |
+| `provider grafana isn't installed` | Run `gitopsify provider install grafana`, or use `--install` with a pinned version |
+| `token refused` / `Grafana refused the credentials` | Check `GRAFANA_AUTH`. It must be `user:password` or a service account token |
+| A token only shows one organization | Use the `user:password` of a server admin to export every organization, or add one instance per organization with its own token |
+| `couldn't read ... HTTP 403` | The credentials do not have a required permission. Alerting needs an Admin. Fix the permission or use `--allow-partial` |
+| `... is a secret; write it as {env: ...}` | Secrets in the export file must be references. Replace the value with a reference |
+| `holds no earlier export; use --force` | The output directory contains other files. Choose an empty directory or use `--force` |
+| The first plan updates a contact point | Grafana does not return its secret settings to Terraform. The update writes the same values |

@@ -1,60 +1,78 @@
 # Design: provider registry website (proposal)
 
-Status: proposal, to agree on before building. See also
-[DESIGN-providers.md](DESIGN-providers.md) (D7: the index).
+Status: proposal, to be agreed on before building. See also
+[DESIGN-providers.md](DESIGN-providers.md), where decision D7 describes the
+provider index.
 
 ## Goal
 
-A public site where people find gitopsify providers and decide whether to use
-one, like registry.terraform.io or Artifact Hub: what a provider reads, which
-Terraform and Crossplane providers it writes for, its settings, versions and
-how to install it. Provider authors get a "publish your provider" page that
-leads to the template.
+The registry is a public site where people can find gitopsify providers and decide
+whether to use one, similar to registry.terraform.io or Artifact Hub. For each
+provider it shows:
+
+* What the provider reads
+* Which Terraform and Crossplane providers it writes configuration for
+* Its settings and versions
+* How to install it
+
+Provider authors get a "publish your provider" page that leads to the template.
 
 ## Data
 
-Nothing is entered by hand beyond what exists today:
+The registry only uses data that already exists. Nothing else is entered by hand.
 
 | Source | Gives |
 |---|---|
-| `providers/index.yaml` (reviewed PRs) | which providers are listed, repo ID, maturity, maintainers |
-| Each provider's GitHub releases | versions, dates, archives, checksums, attestations |
-| `gitopsify-provider-<name> describe` of each release | kinds (Terraform types, Crossplane GVKs), settings and their environment variables, partition noun, upstream provider versions |
+| `providers/index.yaml` (reviewed PRs) | Which providers are listed, repository ID, maturity, maintainers |
+| Each provider's GitHub releases | Versions, dates, archives, checksums, attestations |
+| `gitopsify-provider-<name> describe` of each release | Kinds (Terraform types, Crossplane GVKs), settings and their environment variables, partition noun, upstream provider versions |
 | The repository at the release tag | README |
 
-`describe` is the same contract the CLI uses, so the registry can't drift from
-what the provider really does.
+The CLI uses the same `describe` contract, so the registry always matches what the
+provider does.
 
 ## How it's built
 
-- A generator in this repository (`cmd/registry` or `internal/registry`, Go,
-  reusing `pkg/provider` for the index, downloads, checksum checks and
-  `describe` parsing) writes a **static site**: HTML pages from Go templates,
-  plus a JSON API (`/v1/providers.json`, `/v1/providers/<name>.json`) that
-  the CLI's `provider search` can use later instead of the embedded index.
-- Search and filters (output: Terraform/Crossplane, maturity) run in the
-  browser over the JSON; no server.
-- Hosting: GitHub Pages, rebuilt by a workflow on index changes, on a schedule
-  (hourly) and when a provider release triggers it (`repository_dispatch`).
-- **Running providers in CI is running third-party code**: the job that calls
-  `describe` has no secrets and no write token, verifies the checksum (and
-  attestation, when present) first, runs the binary without network
-  (`unshare -n` or `docker run --network none`) and with a timeout.
+A generator in this repository writes a static site. It is written in Go, in
+`cmd/registry` or `internal/registry`, and reuses `pkg/provider` for the index,
+downloads, checksum checks and parsing of `describe`. Its output is:
+
+* HTML pages from Go templates
+* A JSON API (`/v1/providers.json`, `/v1/providers/<name>.json`), which
+  `provider search` in the CLI can use later in place of the embedded index
+
+Search and filters (output, which is Terraform or Crossplane, and maturity) run in
+the browser over the JSON, so no server is needed.
+
+The site is hosted on GitHub Pages. A workflow rebuilds it when the index changes,
+on an hourly schedule, and when a provider release triggers it with
+`repository_dispatch`.
+
+Calling `describe` in CI means running third-party code. The job that does this
+takes the following precautions:
+
+* It has no secrets and no write token.
+* It verifies the checksum first, and the attestation when there is one.
+* It runs the binary without network access (`unshare -n` or
+  `docker run --network none`) and with a timeout.
 
 ## Pages
 
-- Home: search, filters, providers as cards (title, description, outputs,
-  maturity, latest version).
-- Provider: install and export commands, kinds table (kind, Terraform type,
-  Crossplane GVK), settings table (name, environment variable, secret or
-  not), upstream versions, README, versions list, links (repo, issues).
-- Publish a provider: the template, the index rules, conformance.
+* Home: search, filters, and a card for each provider with its title, description,
+  outputs, maturity and latest version.
+* Provider: install and export commands, a table of kinds (kind, Terraform type,
+  Crossplane GVK), a table of settings (name, environment variable, whether it is
+  secret), upstream versions, README, list of versions, and links to the
+  repository and issues.
+* Publish a provider: the template, the rules of the index, and conformance.
 
 ## Open questions
 
-1. **Domain.** Needs a DNS zone (the existing one is taken). Until then
-   `hayone1.github.io/gitopsify-registry` (or a project page).
-2. **Where it lives:** the generator here (it shares `pkg/provider`), the
-   published site in its own repository/Pages branch. Recommended.
-3. **Also host gitopsify's docs** on the same site later? It would make the
-   domain the project's home.
+1. Which domain should the site use? It needs a DNS zone, and the existing one is
+   taken. Until there is one, the site can use
+   `hayone1.github.io/gitopsify-registry` or a project page.
+2. Where should it live? The recommendation is to keep the generator in this
+   repository, because it shares `pkg/provider`, and to publish the site from its
+   own repository or Pages branch.
+3. Should the same site also host gitopsify's documentation later? The domain
+   would then become the home of the project.

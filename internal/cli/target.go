@@ -46,13 +46,17 @@ func newCheck(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check",
 		Short: "Check that the target cluster is ready",
-		Long: `Checks an environment's cluster against what would be deployed to it:
-  - every kind and API version is served (or its CRD is migrated)
-  - referenced StorageClasses and IngressClasses exist
-  - objects that already exist, and which tool owns them now
-  - Helm release records that would go stale
-  - controllers needed by SealedSecrets/ExternalSecrets
-Exits with status 1 when a check fails.`,
+		Long: `Check that the cluster of an environment is ready for what will be deployed to
+it.
+
+The following is checked:
+  - the cluster serves every kind and API version, or the CRD is migrated
+  - the StorageClasses and IngressClasses that are used exist
+  - objects that already exist, and the tool that manages them
+  - Helm release records that would become out of date
+  - the controllers for SealedSecrets and ExternalSecrets are installed
+
+The command exits with status 1 if a check fails.`,
 		Example: "  gitopsify check --env uat\n  gitopsify check --env uat=kind-uat --format json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -124,11 +128,16 @@ func newDiff(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff",
 		Short: "Show what the first sync will change in the target cluster",
-		Long: `Server-side dry-runs every generated object against an environment's cluster
-(as a new field manager, like Argo CD and Flux) and compares the result with the
-live object. Use it before a takeover: a clean diff means the first sync is a
-no-op. Helm apps are rendered with helm template when helm is installed.`,
-		Example: "  gitopsify diff --env prod\n  gitopsify diff --env prod --exit-code   # fail CI on changes",
+		Long: `Show the differences between the generated objects and the objects in the
+cluster of an environment. Each object is applied with a server-side dry run,
+using a new field manager like Argo CD and Flux do, and the result is compared
+with the live object.
+
+Run this command before a takeover. If there are no differences, the first sync
+will not change anything.
+
+Helm apps are rendered with "helm template" if helm is installed.`,
+		Example: "  gitopsify diff --env prod\n\n  # Fail a CI job if there are differences\n  gitopsify diff --env prod --exit-code",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkFormat(format); err != nil {
@@ -219,9 +228,9 @@ no-op. Helm apps are rendered with helm template when helm is installed.`,
 	o.addSecrets(cmd.Flags())
 	o.addEnv(cmd.Flags())
 	o.addTarget(cmd.Flags())
-	cmd.Flags().BoolVar(&exitCode, "exit-code", false, "exit with status 2 when the sync would change anything")
+	cmd.Flags().BoolVar(&exitCode, "exit-code", false, "exit with status 2 if the sync would change anything")
 	cmd.Flags().BoolVar(&showUnchanged, "show-unchanged", false, "also list unchanged objects")
-	cmd.Flags().BoolVar(&noHelmTemplate, "no-helm-template", false, "compare Helm apps using their recorded release manifests")
+	cmd.Flags().BoolVar(&noHelmTemplate, "no-helm-template", false, "compare Helm apps using the manifests stored in the Helm release instead of helm template")
 	cmd.Flags().StringVar(&format, "format", "table", "output format: table, json or yaml")
 	complete(cmd.Flags(), "format", "table", "json", "yaml")
 	return cmd
@@ -233,13 +242,16 @@ func newAdopt(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "adopt",
 		Short: "Back up and remove old Helm release records before a takeover",
-		Long: `When Argo CD (which renders charts itself) or plain manifests take over objects
-installed with Helm, the release records left in the cluster go stale and a
-later "helm upgrade" would fight the GitOps tool. adopt backs them up and, with
---helm-records backup-delete, removes them. Flux HelmReleases reuse the records,
-so they are kept.
+		Long: `Back up the Helm release records in the cluster of an environment before a
+takeover, and optionally delete them.
 
-Pair it with "generate --adopt", which writes takeover-safe sync settings.`,
+When Argo CD or plain manifests take over objects that were installed with Helm,
+the release records stay in the cluster and become out of date. A later "helm
+upgrade" would then conflict with the GitOps tool. By default, the records are
+only backed up. Use --helm-records backup-delete to delete them after the
+backup. With Flux, the records are kept because HelmReleases reuse them.
+
+Use "generate --adopt" to generate sync settings that are safe for a takeover.`,
 		Example: "  gitopsify adopt -o gitops --env prod --helm-records backup-delete",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -305,11 +317,11 @@ Pair it with "generate --adopt", which writes takeover-safe sync settings.`,
 	o.addScope(cmd.Flags())
 	o.addEnv(cmd.Flags())
 	o.addTarget(cmd.Flags())
-	cmd.Flags().StringVar(&helmRecords, "helm-records", target.HelmRecordsBackup, "keep, backup or backup-delete")
-	cmd.Flags().StringVar(&backupDir, "backup-dir", filepath.Join(".gitopsify-backup", "helm-records"), "where backups are written")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would happen")
-	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
-	cmd.Flags().StringVarP(&o.output, "output", "o", "", "directory of the generated repository, whose gitopsify.yaml names the GitOps tool")
+	cmd.Flags().StringVar(&helmRecords, "helm-records", target.HelmRecordsBackup, "what to do with the Helm release records: keep, backup or backup-delete")
+	cmd.Flags().StringVar(&backupDir, "backup-dir", filepath.Join(".gitopsify-backup", "helm-records"), "directory to write the backups to")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be backed up and deleted, without doing it")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask for confirmation")
+	cmd.Flags().StringVarP(&o.output, "output", "o", "", "directory of the generated repository. Its gitopsify.yaml sets the GitOps tool")
 	return cmd
 }
 
@@ -328,15 +340,15 @@ type bootstrapFlags struct {
 
 func (b *bootstrapFlags) add(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&b.gitUser, "git-username", "", "username for an HTTPS repository (default git)")
-	cmd.Flags().StringVar(&b.gitToken, "git-token", "", "password or token for an HTTPS repository (or GITOPSIFY_GIT_TOKEN)")
+	cmd.Flags().StringVar(&b.gitToken, "git-token", "", "password or token for an HTTPS repository (or $GITOPSIFY_GIT_TOKEN)")
 	cmd.Flags().StringVar(&b.sshKey, "ssh-key", "", "private key file for an SSH repository")
-	cmd.Flags().StringVar(&b.knownHosts, "known-hosts", "", "known_hosts file of the Git server, e.g. from ssh-keyscan (needed by Flux over SSH, and by Argo CD for hosts other than GitHub, GitLab, Bitbucket and Azure DevOps)")
-	cmd.Flags().StringVar(&b.sopsAgeKey, "sops-age-key", "", "age key file loaded as Flux's SOPS decryption key")
-	cmd.Flags().DurationVar(&b.timeout, "timeout", 15*time.Minute, "how long to wait for Argo CD or Flux to start (image pulls are the slow part)")
-	cmd.Flags().BoolVarP(&b.yes, "yes", "y", false, "don't ask for confirmation")
-	cmd.Flags().BoolVar(&b.wait, "wait", false, "after bootstrapping, wait until every app is synced and healthy")
-	cmd.Flags().DurationVar(&b.waitTimeout, "wait-timeout", 20*time.Minute, "how long --wait waits")
-	cmd.Flags().StringVar(&b.waitFor, "wait-for", "healthy", "what --wait waits for: healthy, or synced (applied, health aside)")
+	cmd.Flags().StringVar(&b.knownHosts, "known-hosts", "", "known_hosts file for the Git server, e.g. from ssh-keyscan. Required for Flux over SSH, and for Argo CD if the host is not GitHub, GitLab, Bitbucket or Azure DevOps")
+	cmd.Flags().StringVar(&b.sopsAgeKey, "sops-age-key", "", "age key file that Flux uses to decrypt SOPS files")
+	cmd.Flags().DurationVar(&b.timeout, "timeout", 15*time.Minute, "maximum time to wait for Argo CD or Flux to start, including image pulls")
+	cmd.Flags().BoolVarP(&b.yes, "yes", "y", false, "do not ask for confirmation")
+	cmd.Flags().BoolVar(&b.wait, "wait", false, "wait until all apps are synced and healthy after the bootstrap")
+	cmd.Flags().DurationVar(&b.waitTimeout, "wait-timeout", 20*time.Minute, "maximum time to wait with --wait")
+	cmd.Flags().StringVar(&b.waitFor, "wait-for", "healthy", "status to wait for with --wait: healthy, or synced (applied, health is not checked)")
 	inGroup(cmd.Flags(), groupBootstrap, "git-username", "git-token", "ssh-key", "known-hosts", "sops-age-key", "timeout", "yes", "wait", "wait-timeout", "wait-for")
 	complete(cmd.Flags(), "wait-for", "healthy", "synced")
 }
@@ -379,7 +391,7 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 	}
 	u.Success("%s is syncing %s into %s", cfg.Output.Tool, repoURLOf(cfg, env), c.Context)
 	if !b.wait {
-		u.Step("follow it with: gitopsify status --env %s", env.Name)
+		u.Step("follow it with: gitopsify status%s --env %s", o.configArg(cfg), env.Name)
 		return nil
 	}
 	st, err := waitSynced(cmd.Context(), u, cfg, env, c, envDir(cfg, env.Name), b.waitTimeout, b.waitFor)
@@ -404,10 +416,14 @@ func newBootstrap(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "bootstrap",
 		Short: "Install Argo CD or Flux and connect it to the generated repository",
-		Long: `Installs the pinned Argo CD or Flux release in an environment's cluster, applies
-the settings the generated apps rely on, registers the repository credentials and
-applies the root object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
-Push the generated repository first. Doesn't need the source cluster.`,
+		Long: `Install Argo CD or Flux in the cluster of an environment and connect it to the
+generated repository. Push the repository before you run this command.
+
+This command installs the pinned release, applies the settings that the
+generated apps need, adds the repository credentials, and applies the root
+object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
+
+It does not need access to the source cluster.`,
 		Example: `  gitopsify bootstrap --env uat --git-token "$GITHUB_TOKEN"
   gitopsify bootstrap --env uat --ssh-key ~/.ssh/deploy --known-hosts known_hosts`,
 		Args: cobra.NoArgs,
@@ -425,7 +441,7 @@ Push the generated repository first. Doesn't need the source cluster.`,
 	}
 	o.addEnv(cmd.Flags())
 	o.addTarget(cmd.Flags())
-	cmd.Flags().StringVarP(&o.output, "output", "o", "", "directory of the generated repository (default from the configuration)")
+	cmd.Flags().StringVarP(&o.output, "output", "o", "", "directory of the generated repository (default: the output directory in the configuration)")
 	b.add(cmd)
 	return cmd
 }

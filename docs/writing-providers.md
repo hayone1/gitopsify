@@ -1,13 +1,19 @@
 # Writing a provider
 
-A provider teaches gitopsify to read one tool. You write the part that knows
-the tool's API and how its objects map to the tool's Terraform provider;
-gitopsify does the rest: the wizard and CI flags, connection settings, layout
-per partition, Terraform and Crossplane output, adoption, references, secrets
-kept out of Git, safe re-exports and the report.
-[DESIGN-providers.md](DESIGN-providers.md) explains why it works this way.
+A provider adds support for a tool to gitopsify. It reads the tool's API and maps its objects
+to the resources of the tool's Terraform provider. gitopsify does the rest:
 
-Three pieces, like Terraform's and Crossplane's:
+* The wizard and the flags for CI
+* Connection settings
+* The directory layout for each partition
+* Terraform and Crossplane output, including adoption and references
+* Keeping secrets out of Git
+* Safe repeated exports
+* The report
+
+See [DESIGN-providers.md](DESIGN-providers.md) for the design.
+
+There is an SDK, a template and a reference provider, similar to Terraform and Crossplane:
 
 | | gitopsify | Terraform | Crossplane |
 |---|---|---|---|
@@ -24,33 +30,47 @@ go run ./tools/prepare -name keycloak -title Keycloak
 make test
 ```
 
-The template is a working provider for a made-up notes app with tests,
-release workflows and agent instructions (`AGENTS.md`). `prepare` renames it.
-Then replace the notes app with your tool, file by file: `describe.go`
-(settings, kinds, upstream providers), `client.go`, `provider.go` (`Check`)
-and `read.go` (one reader per kind). `make upstream` fetches the pinned
-Terraform schema and Crossplane CRDs that the tests validate against;
-`make record` records your tool's answers for them. The rest of this page
-explains the contract the template follows.
+The template is a working provider for an example notes app. It includes tests, release
+workflows and instructions for AI agents (`AGENTS.md`). `prepare` renames it for your tool.
+
+Then replace the notes app with your tool in these files:
+
+| File | Contents |
+|---|---|
+| `describe.go` | Settings, kinds and upstream providers |
+| `client.go` | The API client |
+| `provider.go` | `Check` |
+| `read.go` | One reader for each kind |
+
+`make upstream` downloads the pinned Terraform schema and Crossplane CRDs that the tests
+validate against. `make record` records the responses of your tool for the tests.
+
+The rest of this page describes the contract that the template implements.
 
 ## The contract
 
-- A repository and an executable named **`gitopsify-provider-<name>`**
-  (lowercase letters, digits, dashes), like Terraform's
-  `terraform-provider-<name>`. Don't name it after the upstream Terraform or
-  Crossplane provider: those names are taken by their repositories.
-- gitopsify runs it once per call: `describe` (no input), `check` and
-  `discover` (a JSON request on stdin). It answers on stdout with JSON messages
-  that end with `{"done":{}}` or `{"error":{...}}`, and logs progress on stderr
-  as JSON lines. The protocol is `provider.gitopsify.io/v1alpha1`; its types are
-  in [`sdk/protocol.go`](../sdk/protocol.go).
-- Any language works. In Go, the SDK does the protocol for you:
+The repository and the executable must be named `gitopsify-provider-<name>`, like Terraform's
+`terraform-provider-<name>`. The name can contain lowercase letters, digits and dashes. Do not
+use the name of the upstream Terraform or Crossplane provider, because their repositories
+already use those names.
+
+gitopsify runs the executable once for each call:
+
+* `describe` has no input.
+* `check` and `discover` read a JSON request from stdin.
+
+The provider writes JSON messages to stdout. The last message is `{"done":{}}` or
+`{"error":{...}}`. Progress is logged to stderr as JSON lines. The protocol is
+`provider.gitopsify.io/v1alpha1`, and its types are in
+[`sdk/protocol.go`](../sdk/protocol.go).
+
+You can write a provider in any language. For Go, the SDK implements the protocol:
 
 ```sh
 go get github.com/hayone1/gitopsify/sdk
 ```
 
-The SDK is its own module with no dependencies outside the standard library.
+The SDK is a separate module and only depends on the standard library.
 
 ## In Go
 
@@ -72,10 +92,11 @@ func (p *provider) Check(ctx context.Context, req sdk.Request) (*sdk.CheckResult
 func (p *provider) Discover(ctx context.Context, req sdk.Request, out sdk.Emitter) error
 ```
 
-`sdk.Serve` handles the command line, stdin/stdout, cancellation (Ctrl-C,
-timeouts), panics, and points `os.Stdout` at stderr so a stray print can't
-corrupt the answer. Log with `sdk.Logger(ctx).Info(...)`: gitopsify shows Info
-messages as progress.
+`sdk.Serve` handles the command line, stdin and stdout, cancellation (Ctrl-C and timeouts) and
+panics. It also redirects `os.Stdout` to stderr, so that a print statement cannot corrupt the
+response.
+
+Use `sdk.Logger(ctx).Info(...)` for logging. gitopsify shows Info messages as progress.
 
 ### Describe
 
@@ -100,33 +121,41 @@ sdk.Description{
 }
 ```
 
-- **Settings** use the upstream Terraform provider's environment variables,
-  so one environment serves gitopsify and `terraform plan`. `Terraform` and
-  `Crossplane` name the provider block attribute and the key in the Crossplane
-  credentials JSON (Upjet providers use the Terraform names).
-- **Partition** is what the tool divides objects into; each partition becomes
-  a workspace. Instance-wide objects have an empty partition.
-- **Kinds** map to a Terraform resource type and a Crossplane GVK. `Blocks`
-  lists the attribute paths that are nested blocks in the Terraform schema
-  (`sdktest.TerraformBlocks` reads them from a schema dump). Kinds whose
-  Crossplane resource isn't Upjet-generated set `Crossplane.Explicit` and give
-  `Resource.Crossplane` themselves. Mark kinds most people don't want
-  `Optional`.
-- **Versions**: pin the upstream Terraform and Crossplane versions your
-  output is tested with.
+`Settings` are the connection settings. Use the environment variables of the upstream Terraform
+provider, so that the same environment works for gitopsify and `terraform plan`. `Terraform` is
+the name of the attribute in the provider block. `Crossplane` is the key in the Crossplane
+credentials JSON. Upjet providers use the Terraform names.
+
+`Partition` is what the tool uses to divide its objects, such as realms or organizations. Each
+partition becomes a workspace. Objects that belong to the whole instance have an empty
+partition.
+
+`Kinds` map to a Terraform resource type and a Crossplane GVK:
+
+* `Blocks` lists the attribute paths that are nested blocks in the Terraform schema.
+  `sdktest.TerraformBlocks` reads them from a schema dump.
+* If the Crossplane resource is not generated by Upjet, set `Crossplane.Explicit` and set
+  `Resource.Crossplane` yourself.
+* Set `Optional` for kinds that most people do not need.
+
+Set `Version` and `Package` to the versions of the upstream Terraform and Crossplane providers
+that you tested your output with.
 
 ### Check
 
-Connect, say what you're connected to and as whom, list the partitions, and
-say per kind whether it can be read. Return `sdk.Errorf(code, ...)` with a
-`WithHint(...)` saying what to do: gitopsify shows both. Use the codes in
-[`sdk/errors.go`](../sdk/errors.go); `sdk.CodeForHTTPStatus` maps HTTP
-statuses.
+`Check` connects to the tool and returns:
+
+* What it is connected to, and as which user
+* The partitions
+* Whether each kind can be read
+
+If it fails, return `sdk.Errorf(code, ...)` and use `WithHint(...)` to tell the user what to do.
+gitopsify shows both. The codes are in [`sdk/errors.go`](../sdk/errors.go), and
+`sdk.CodeForHTTPStatus` returns the code for an HTTP status.
 
 ### Discover
 
-For each partition in `req.Scope` send `out.Partition(...)`, then the
-resources:
+For each partition in `req.Scope`, send `out.Partition(...)` and then the resources:
 
 ```go
 out.Resource(sdk.Resource{
@@ -145,91 +174,93 @@ out.Resource(sdk.Resource{
 })
 ```
 
-Attribute values are JSON values or markers:
+Attribute values are JSON values or one of these markers:
 
-| Marker | Use it for |
+| Marker | Used for |
 |---|---|
-| `sdk.Ref(key, attr, value, crossplaneRef)` | An attribute that holds another object's ID. Terraform gets a reference when both are in the same workspace, Crossplane the `*Ref` field you name (except inside blocks, where resolving would rewrite the list and fight server-side apply); otherwise the literal value |
-| `sdk.Secret(name, value, crossplaneSecretRef, description)` | Every attribute the Terraform schema marks sensitive. `value` is nil when the tool doesn't return it: the attribute is then left out and reported |
-| `sdk.JSON(v)` | A string attribute holding JSON. Pass `sdk.RawJSON` to keep the key order |
-| `sdk.File(path, content)` | A big document (a dashboard): written to its own file |
+| `sdk.Ref(key, attr, value, crossplaneRef)` | An attribute that contains the ID of another object. If both objects are in the same workspace, Terraform gets a reference and Crossplane gets the `*Ref` field that you name. Otherwise, the literal value is used. Crossplane also gets the literal value inside blocks, because resolving a reference there would rewrite the list and conflict with server-side apply |
+| `sdk.Secret(name, value, crossplaneSecretRef, description)` | Every attribute that is marked as sensitive in the Terraform schema. Set `value` to nil if the tool does not return it. The attribute is then left out and listed in the report |
+| `sdk.JSON(v)` | A string attribute that contains JSON. Pass `sdk.RawJSON` to keep the order of the keys |
+| `sdk.File(path, content)` | A large document, such as a dashboard. It is written to its own file |
 
-And:
+Use `out.Skip(sdk.Skipped{...})` for objects that you leave out on purpose, and include the
+reason. For example, an object can be provisioned from files, managed by another system, or
+impossible to export without losing data.
 
-- `out.Skip(sdk.Skipped{...})` for objects you leave out on purpose
-  (provisioned from files, managed by another system, something you can't
-  express without losing data). Say why.
-- `out.Warn(sdk.Warning{Partition, Kind, Message})` when something can't be
-  read. **Always set Partition and Kind**: gitopsify then keeps the previous
-  export's files for that scope instead of treating its objects as deleted.
-- Honour `req.Scope` (partitions, kinds, keys) to avoid reading what isn't
-  needed, and `req.Detail == sdk.DetailSummary` (keys, names and `DependsOn`,
-  no attributes) so people can pick objects quickly: send `res.Summary()`,
-  which drops the attributes and keeps what they reference.
+Use `out.Warn(sdk.Warning{Partition, Kind, Message})` when something cannot be read. Always set
+`Partition` and `Kind`. gitopsify then keeps the files of the previous export for that partition
+and kind, and does not treat the objects as deleted. Without them, the whole instance counts as
+incomplete, and gitopsify does not detect deleted objects anywhere in it.
 
-What makes the first plan clean:
+Only read what is requested in `req.Scope` (partitions, kinds and keys). If `req.Detail` is
+`sdk.DetailSummary`, only send keys, names and `DependsOn`, without attributes. People can
+then pick objects without waiting for a full export. `res.Summary()` removes the attributes and
+keeps the references.
 
-- Emit every attribute whose value differs from the schema's default, with
-  the schema's types (a string `"1"`, not the number 1).
-- Leave out what the tool assigns (IDs, versions) and computed-only
-  attributes.
-- Never emit part of an object whose missing part the upstream provider would
-  delete (a contact point with an integration you can't map): skip the whole
-  object instead.
-- Watch for authoritative attributes (member lists) and singletons that
-  always exist (a default organization).
+### Getting a clean first plan
+
+* Send every attribute whose value differs from the default in the schema. Use the types from
+  the schema, for example the string `"1"` instead of the number 1.
+* Leave out computed-only attributes and values that the tool assigns, such as IDs and
+  versions.
+* If you cannot map a part of an object and the upstream provider would delete that part, skip
+  the whole object. An example is a contact point with an integration that you do not support.
+* Check for authoritative attributes, such as member lists, and for singletons that always
+  exist, such as a default organization.
 
 ## Testing
 
-1. **Conformance**, against a fake API (`httptest`):
+1. Run the conformance tests against a fake API (`httptest`):
    ```go
    sdktest.Conformance(t, provider.New("test"), sdk.Request{Settings: map[string]string{"url": srv.URL}})
    ```
-2. **Upstream schemas**: keep `terraform providers schema -json` (trimmed to
-   your types) and the Crossplane CRDs of the pinned versions in `testdata/`
-   (`make upstream` fetches both), and check every resource against them:
+2. Validate against the upstream schemas. Store the output of `terraform providers schema -json`
+   (only the types you use) and the Crossplane CRDs of the pinned versions in `testdata/`.
+   `make upstream` downloads both. Then check every resource against them:
    ```go
    sdktest.ValidateTerraform(schema, d, inv)   // names, types, blocks, required, sensitive → Secret
    sdktest.ValidateCrossplane(crds, d, inv)    // derived fields, *Ref / *SecretRef names, types
    ```
-3. **Real answers**: record what the real tool returns and replay it in unit
-   tests (`make record` in the template and the Grafana provider: the
-   client saves every answer while `GITOPSIFY_<NAME>_RECORD` names a
-   directory).
-4. **Live**: the real tool in Docker, `gitopsify export`, `terraform plan`
-   (imports only), `apply`, `plan` again (no changes), and Crossplane objects
-   that become Ready and Synced while observing and while managing, without
-   changing the tool. The Grafana provider's `test/live/crossplane.sh` does all
-   of it on a throwaway machine.
+3. Test with real responses. Record what the tool returns and replay it in unit tests. In the
+   template and the Grafana provider, `make record` does this. The client saves every response
+   while `GITOPSIFY_<NAME>_RECORD` is set to a directory.
+4. Test against the real tool in Docker:
+   * Run `gitopsify export`.
+   * Run `terraform plan`, which should only show imports. Run `terraform apply`, and then
+     `terraform plan` again, which should show no changes.
+   * Check that the Crossplane objects become Ready and Synced, first while observing and then
+     while managing, and that the tool does not change.
 
-The output is only as good as the mapping, and the live test is what proves it.
+   `test/live/crossplane.sh` in the Grafana provider does all of this on a throwaway machine.
 
-## Upstream code: modules, not submodules
+Always run the live test, because it is the only one that shows that the mapping is correct.
 
-You need the upstream provider's *schema*, not its source, so don't add it as a
-Git submodule: submodules don't work with Go modules or `go install`, need
-`--recursive` clones and manual bumps, and pull a large repository for a few
-names. Pin the versions in `Describe`, keep the schema and CRDs as test data,
-and validate. If you want to reuse the upstream provider's API client, depend
-on it as a Go module.
+## Using upstream code
+
+You only need the schema of the upstream provider. Pin the versions in `Describe`, store the
+schema and CRDs as test data, and validate against them.
+
+Do not add the upstream provider as a Git submodule. Submodules do not work with Go modules or
+`go install`, need `--recursive` clones and manual updates, and download a large repository for
+a few names. If you want to use the API client of the upstream provider, add it as a Go module
+dependency.
 
 ## Releasing
 
-Publish GitHub releases with archives named
-`gitopsify-provider-<name>_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows)
-and a checksums file: GoReleaser's defaults with `project_name:
-gitopsify-provider-<name>`. The Grafana provider's `.goreleaser.yaml` is a
-starting point (the template has it). Build for linux, darwin and windows
-on amd64 and arm64.
+Publish GitHub releases with a checksums file and archives named
+`gitopsify-provider-<name>_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows). These are the
+defaults of GoReleaser with `project_name: gitopsify-provider-<name>`. You can start from the
+`.goreleaser.yaml` in the Grafana provider, which is also in the template. Build for linux,
+darwin and windows on amd64 and arm64.
 
-Require a tagged SDK (`go get github.com/hayone1/gitopsify/sdk@latest`);
-`go install` and the release workflow refuse `replace` directives.
+Use a tagged version of the SDK (`go get github.com/hayone1/gitopsify/sdk@latest`). `go install`
+and the release workflow do not accept `replace` directives.
 
 ## Listing it in the index
 
 `gitopsify provider install <name>` and `gitopsify provider search` read
-[`providers/index.yaml`](../providers/index.yaml). Open a pull request that
-adds your provider (sorted by name):
+[`providers/index.yaml`](../providers/index.yaml). To list your provider, open a pull request
+that adds it to the file. Keep the list sorted by name:
 
 ```yaml
   - name: keycloak
@@ -242,13 +273,19 @@ adds your provider (sorted by name):
     repoId: 123456789                      # gh api repos/acme/gitopsify-provider-keycloak --jq .id
 ```
 
-A listed provider has a public repository, a release with the archives above,
-and passes `sdktest.Conformance`. Versions aren't listed: they come from your
-releases. `repoId` makes sure the name keeps pointing at your repository even if
-the account changes hands. Unlisted providers install by source
-(`gitopsify provider install acme/keycloak`), and anything named
-`gitopsify-provider-*` on `PATH` works too, which is how you test while
-developing:
+A listed provider must have:
+
+* A public repository
+* A release with the archives described above
+* A passing `sdktest.Conformance` test
+
+The index does not contain versions, because they are read from your releases. `repoId` makes
+sure that the name keeps pointing to your repository, even if someone else takes over the
+account.
+
+Providers that are not listed can be installed by source, for example
+`gitopsify provider install acme/keycloak`. gitopsify also finds any executable named
+`gitopsify-provider-*` on your `PATH`. You can use this to test a provider during development:
 
 ```sh
 go build -o ~/go/bin/gitopsify-provider-keycloak . && gitopsify export keycloak

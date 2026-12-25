@@ -17,12 +17,15 @@ func newMigrate(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "migrate",
 		Short: "Run generate, check and bootstrap in one command",
-		Long: `Runs the whole migration for one environment:
-  1. scan the source cluster and write the repository (generate)
-  2. commit, and push with --push
-  3. preflight the target cluster (check); stops on failures
-  4. install Argo CD or Flux and apply the root object (bootstrap)
-It asks before changing the target unless --yes is given.`,
+		Long: `Run a migration for one environment. This command:
+
+  1. Scans the source cluster and writes the repository, like "generate"
+  2. Commits the repository, and pushes it if --push is set
+  3. Checks the target cluster, like "check", and stops if a check fails
+  4. Installs Argo CD or Flux and applies the root object, like "bootstrap"
+
+It asks for confirmation before it changes the target cluster, unless --yes is
+set.`,
 		Example: `  gitopsify migrate --context test --env uat=uat --tool argocd \
     --repo-url https://github.com/acme/gitops.git --push --git-token "$TOKEN"`,
 		Args: cobra.NoArgs,
@@ -54,7 +57,7 @@ It asks before changing the target unless --yes is given.`,
 				}
 			}
 			if cfg.Output.Tool == config.ToolNone {
-				nextSteps(u, cfg, g.push)
+				nextSteps(u, o, cfg, g.push)
 				return nil
 			}
 			if !skipCheck {
@@ -82,7 +85,7 @@ It asks before changing the target unless --yes is given.`,
 				}
 			}
 			if skipBootstrap {
-				nextSteps(u, cfg, g.push)
+				nextSteps(u, o, cfg, g.push)
 				return nil
 			}
 			if !g.push {
@@ -98,8 +101,8 @@ It asks before changing the target unless --yes is given.`,
 	g.add(cmd)
 	b.add(cmd)
 	cmd.Flags().BoolVarP(&o.interactive, "interactive", "i", false, "choose the apps to migrate interactively")
-	cmd.Flags().BoolVar(&skipCheck, "skip-check", false, "don't preflight the target")
-	cmd.Flags().BoolVar(&skipBootstrap, "skip-bootstrap", false, "stop after generating and pushing")
+	cmd.Flags().BoolVar(&skipCheck, "skip-check", false, "skip the checks of the target cluster")
+	cmd.Flags().BoolVar(&skipBootstrap, "skip-bootstrap", false, "stop before installing Argo CD or Flux")
 	return cmd
 }
 

@@ -19,21 +19,24 @@ func newProvider(o *options) *cobra.Command {
 	var index string
 	cmd := &cobra.Command{
 		Use:   "provider",
-		Short: "Find, install and inspect providers (Grafana, ...) for gitopsify export",
-		Long: `Providers read the state of a tool, such as Grafana, so "gitopsify export" can
-write it as Terraform or Crossplane configuration. Each provider is a separate
-program, gitopsify-provider-<name>, published in its own repository.
+		Short: "Manage providers for gitopsify export",
+		Long: `Manage the providers used by "gitopsify export".
 
-Install one by name from the provider index, or by its GitHub source
-(owner/name) when it isn't listed. Executables named gitopsify-provider-<name>
-on your PATH work too, which is handy when you develop one.`,
+A provider reads the objects of a tool such as Grafana, so that they can be
+exported to Terraform or Crossplane. Each provider is a separate program named
+gitopsify-provider-<name> with its own repository.
+
+Providers in the provider index can be installed by name. Other providers can be
+installed from GitHub with owner/name. gitopsify also uses any executable named
+gitopsify-provider-<name> in your PATH, which is useful when you develop a
+provider.`,
 		Example: `  gitopsify provider search
   gitopsify provider install grafana
   gitopsify provider info grafana
   gitopsify export grafana`,
 		Annotations: map[string]string{noClusterFlags: ""},
 	}
-	cmd.PersistentFlags().StringVar(&index, "index", "", "provider index: a URL or a file (default: the published index, or $"+provider.EnvIndex+")")
+	cmd.PersistentFlags().StringVar(&index, "index", "", "URL or file of the provider index (default: the published index, or $"+provider.EnvIndex+")")
 	cmd.AddCommand(newProviderList(o), newProviderSearch(o, &index), newProviderInstall(o, &index), newProviderRemove(o), newProviderInfo(o))
 	for _, c := range cmd.Commands() {
 		c.Annotations = map[string]string{noClusterFlags: ""}
@@ -134,11 +137,15 @@ func newProviderInstall(o *options, index *string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "install <name|owner/name>[@version]",
 		Short: "Install or upgrade a provider from its GitHub releases",
-		Long: `Downloads a provider release for this machine, checks it against the release's
-checksums, makes sure it runs, and installs it into the providers directory
-($` + provider.EnvDir + ` to change it). Without a version it installs the latest
-release. GITHUB_TOKEN (or GH_TOKEN) is used when set: for private repositories
-and to avoid GitHub's rate limits.`,
+		Long: `Install a provider, or upgrade it to another version. The latest release is
+installed unless you specify a version.
+
+The release for your platform is downloaded from GitHub, verified against its
+checksums and started once to check that it runs. Providers are installed to your
+user data directory. Set $` + provider.EnvDir + ` to use another directory.
+
+Set GITHUB_TOKEN or GH_TOKEN to install from private repositories or to avoid the
+GitHub API rate limit.`,
 		Example: `  gitopsify provider install grafana
   gitopsify provider install grafana@v0.1.0
   gitopsify provider install acme/keycloak`,

@@ -1,59 +1,65 @@
 # gitopsify design
 
-gitopsify reads what is running in a Kubernetes cluster and produces a GitOps
-repository that reproduces it in another cluster, or that lets Argo CD or Flux
-take over the same cluster. This document records the use cases, the problems
-people hit when they do this by hand, and how each part of the tool answers
-them.
+gitopsify reads what is running in a Kubernetes cluster and generates a GitOps
+repository from it. The repository can be used to reproduce the workloads in
+another cluster, or to let Argo CD or Flux take over the same cluster.
+
+This document describes the use cases, the problems people run into when they do
+this by hand, and how each part of the tool handles them. Exporting tools outside
+Kubernetes, such as Grafana, is covered in
+[DESIGN-providers.md](DESIGN-providers.md).
 
 ## 1. Use cases
 
 | # | Use case | What the user has | What they want |
 |---|----------|-------------------|----------------|
-| UC1 | **ClickOps → GitOps across environments** | `test` built with `kubectl`, Helm CLI, dashboards | `uat` (and later `prod`) built from Git by Argo CD or Flux |
-| UC2 | **In-place takeover** | A cluster nobody can rebuild | The same cluster managed from Git, with a no-op first sync |
-| UC3 | **Selective migration** | One app (a Deployment, its config, Service, Ingress, HPA…) | Only that app and everything it needs |
-| UC4 | **Whole-cluster migration** | A busy cluster | Everything except system and controller-generated objects |
-| UC5 | **Helm CLI → GitOps Helm** | Releases installed with `helm install` | `HelmRelease`s or Argo CD Helm Applications with the same chart, version and values |
-| UC6 | **Cluster rebuild / DR** | A live cluster, no repo | A repo that can rebuild the cluster from scratch |
-| UC7 | **Multi-environment layout** | One source cluster | Overlays per environment, or one repo per environment |
-| UC8 | **Inventory / audit** | A cluster | A report of what is not yet in Git and why |
+| UC1 | ClickOps to GitOps across environments | A `test` cluster built with `kubectl`, the Helm CLI and dashboards | `uat` (and later `prod`) built from Git by Argo CD or Flux |
+| UC2 | In-place takeover | A cluster nobody can rebuild | The same cluster managed from Git, with a first sync that changes nothing |
+| UC3 | Selective migration | One app (a Deployment, its config, Service, Ingress, HPA and so on) | Only that app and everything it needs |
+| UC4 | Whole-cluster migration | A busy cluster | Everything except system and controller-generated objects |
+| UC5 | Helm CLI to GitOps Helm | Releases installed with `helm install` | `HelmRelease`s or Argo CD Helm Applications with the same chart, version and values |
+| UC6 | Cluster rebuild or disaster recovery | A live cluster and no repository | A repository that can rebuild the cluster from scratch |
+| UC7 | Multi-environment layout | One source cluster | Overlays per environment, or one repository per environment |
+| UC8 | Inventory or audit | A cluster | A report of what is not yet in Git and why |
 
-Out of scope: copying persistent volume data (use Velero,
-pv-migrate or `crane transfer-pvc`), copying container images between registries (the
-`image` transform rewrites references, it does not copy), and translating
-between Argo CD and Flux (objects already managed by either are skipped by
-default and reported).
+The following are out of scope:
+
+* Copying persistent volume data. Use Velero, pv-migrate or `crane transfer-pvc`.
+* Copying container images between registries. The `image` transform rewrites
+  image references but does not copy the images.
+* Translating between Argo CD and Flux. Objects that are already managed by
+  either of them are skipped by default and reported.
 
 ## 2. What goes wrong when people do this by hand
 
-The table lists the problems found in migration guides, issue trackers and
-tool documentation (Argo CD, Flux, Konveyor Crane, kube-dump, katafygio,
-kubectl-neat, argocd-autopilot), and how gitopsify handles each one.
+The problems below were collected from migration guides, issue trackers and the
+documentation of related tools (Argo CD, Flux, Konveyor Crane, kube-dump,
+katafygio, kubectl-neat and argocd-autopilot). The last column describes how
+gitopsify handles each one.
 
-| Problem | Why it hurts | gitopsify |
+| Problem | Effect | How gitopsify handles it |
 |---------|--------------|-----------|
-| `kubectl get -o yaml` output is full of runtime fields (`uid`, `resourceVersion`, `managedFields`, `status`, `creationTimestamp`, `last-applied-configuration`) | Manifests are noisy, and some fields (resourceVersion) make apply fail | **clean** stage strips them for every object |
-| Server-side defaults (`dnsPolicy: ClusterFirst`, `terminationMessagePath`, probe timings, `revisionHistoryLimit`…) end up in Git | Huge diffs, hides intent, drifts between Kubernetes versions | Two strategies: **managed-fields** (keep only fields owned by an `Apply` field manager, which excludes defaults) and **heuristic** (curated table of Kubernetes defaults per kind). `auto` picks per object |
-| Cluster-allocated values (`clusterIP`, allocated `nodePort`, PVC `volumeName`, `pv.kubernetes.io/*`, ServiceAccount token secrets) | Fail to apply in a new cluster or bind PVCs to the wrong volumes | Stripped per kind; nodePorts are kept only when a client owns them in `managedFields` |
-| Controller-generated children (ReplicaSets, Pods, Endpoints, EndpointSlices, Jobs from CronJobs, cert-manager `CertificateRequest`s, operator-created StatefulSets) | Two owners fight over the object; GitOps tool prunes it | Excluded when they have a controller `ownerReference`, plus named rules for well-known generated kinds |
-| System objects (`kube-system`, `system:` RBAC, `kube-root-ca.crt`, default ServiceAccount, APF objects, aggregated APIServices, addon-manager objects, cloud-managed objects) | Conflicts with what the target cluster ships | Default exclusion rules, each with a name so it can be switched off |
-| Helm does not record the chart repository | `helm get values` gives values but not where the chart came from | Resolution chain: config mapping → local Helm repo caches → Artifact Hub → **vendor** the chart from the release (templates, values, files are stored in the release) → fall back to the rendered **manifests** |
-| Argo CD renders charts with `helm template` | Existing `sh.helm.release.v1` secrets go stale; `helm upgrade` later fights Argo CD | Release secrets are never exported; `adopt --helm-release-secrets=backup-delete` removes them after takeover |
-| Charts' `crds/` folder is not tracked in the release manifest | CRDs silently missing or orphaned | CRDs are matched to the release through the chart's `crds/` files |
-| CRDs must exist before CRs; webhooks must be ready before objects they validate | First sync fails with "no matches for kind" or webhook errors | **Ordering**: phases (crds → namespaces → cluster → platform → apps → custom resources), automatic dependency inference from CRD ownership, Argo CD sync waves + `SkipDryRunOnMissingResource`, Flux `dependsOn` + `wait` |
-| Large CRDs exceed the 256 KiB `last-applied-configuration` limit | `metadata.annotations: Too long` | Argo CD apps use `ServerSideApply=true`; Flux always uses SSA |
-| App-of-apps sync waves do nothing since Argo CD 1.8 (no health for `Application`) | Waves are ignored, children sync in parallel | The bootstrap patches `argocd-cm` with the `argoproj.io/Application` health check |
-| Argo CD label tracking collides with charts' `app.kubernetes.io/instance` | Resources flap between apps | Bootstrap sets `application.resourceTrackingMethod: annotation` (the 3.x default) |
-| First sync prunes or overwrites live state | Outage during takeover | Takeover mode: automated sync **without prune**, `Prune=false`/`Delete=false` (Argo CD) or `kustomize.toolkit.fluxcd.io/prune: disabled` (Flux) on PVCs, namespaces and CRDs, `diff` before sync |
-| Client-side-apply `last-applied-configuration` from `kubectl apply` | A field missing from Git is deleted on first sync (for example `replicas` → back to 1) | Takeover uses SSA, and Argo CD apps set `ClientSideApplyMigration=false`, so fields owned by other managers stay put |
-| HPA-managed `replicas` | GitOps tool and HPA fight | `spec.replicas` is stripped from workloads targeted by an HPA |
-| Immutable fields (Job templates, Service `clusterIP`, PVC specs, Deployment selectors) | Sync fails on adoption | Stripped where cluster-allocated; completed Jobs excluded by default; `diff` reports immutable-field conflicts |
-| Secrets end up in Git | Credential leak | Strategies: `skip` (default, reported), `local` (git-ignored files), `sops`, `sealed-secrets` (sealed in-process with the target cluster's certificate), `external-secrets` (ExternalSecret per Secret) |
-| Environment-specific values (hostnames, registries, storage and ingress classes, namespaces) | Copying test settings into uat | **Transforms**, global or per environment; per-environment ones become Kustomize patches or Helm values overlays |
-| APIs removed in the target Kubernetes version | Apply fails | `check` verifies every exported GVK, StorageClass and IngressClass against the target |
-| `CreateNamespace=true` drops namespace labels/annotations (PSA, istio-injection) | Security and mesh settings lost | Namespace objects are exported and applied in their own early phase |
-| Webhook and APIService `caBundle` injected by cert-manager | Permanent drift | `caBundle` stripped when an injection annotation is present |
+| The output of `kubectl get -o yaml` is full of runtime fields (`uid`, `resourceVersion`, `managedFields`, `status`, `creationTimestamp`, `last-applied-configuration`) | Manifests are noisy, and some fields (`resourceVersion`) make apply fail | The clean stage removes them from every object |
+| Server-side defaults (`dnsPolicy: ClusterFirst`, `terminationMessagePath`, probe timings, `revisionHistoryLimit` and others) end up in Git | Diffs are very large, the intent is hard to see, and manifests drift between Kubernetes versions | There are two strategies. `managed-fields` keeps only the fields owned by an `Apply` field manager, which excludes defaults. `heuristic` uses a curated table of Kubernetes defaults per kind. `auto` picks one per object |
+| Manifests contain values allocated by the cluster (`clusterIP`, allocated `nodePort`, PVC `volumeName`, `pv.kubernetes.io/*`, ServiceAccount token secrets) | They fail to apply in a new cluster, or bind PVCs to the wrong volumes | They are removed per kind. A `nodePort` is kept only when a client owns it in `managedFields` |
+| Children generated by controllers are exported (ReplicaSets, Pods, Endpoints, EndpointSlices, Jobs from CronJobs, cert-manager `CertificateRequest`s, StatefulSets created by operators) | Two owners fight over the object, and the GitOps tool prunes it | Objects with a controller `ownerReference` are excluded. Named rules cover other well-known generated kinds |
+| System objects are exported (`kube-system`, `system:` RBAC, `kube-root-ca.crt`, the default ServiceAccount, APF objects, aggregated APIServices, addon-manager objects, cloud-managed objects) | They conflict with what the target cluster ships | They are excluded by default rules. Each rule has a name so that it can be switched off |
+| Helm does not record the chart repository | `helm get values` returns the values but not where the chart came from | The repository is looked up in the configured mapping, then the local Helm repository caches, then Artifact Hub if `--artifacthub` is set. If it is not found, the chart is vendored from the release, which stores the templates, values and files. The last fallback is the rendered manifests |
+| Argo CD renders charts with `helm template` | Existing `sh.helm.release.v1` secrets go stale, and a later `helm upgrade` fights Argo CD | Release secrets are never exported. `adopt --helm-records backup-delete` removes them after the takeover |
+| The `crds/` folder of a chart is not tracked in the release manifest | CRDs are silently missing or orphaned | CRDs are matched to the release through the files in the chart's `crds/` folder |
+| CRDs must exist before custom resources, and webhooks must be ready before the objects they validate | The first sync fails with "no matches for kind" or webhook errors | Apps are ordered in phases (crds, namespaces, cluster, platform, apps, custom resources). Dependencies are inferred from CRD ownership. Argo CD gets sync waves and `SkipDryRunOnMissingResource`, and Flux gets `dependsOn` and `wait` |
+| Large CRDs exceed the 256 KiB limit of `last-applied-configuration` | Apply fails with `metadata.annotations: Too long` | Argo CD apps use `ServerSideApply=true`. Flux always uses server-side apply (SSA) |
+| Sync waves between apps in an app-of-apps have had no effect since Argo CD 1.8, because `Application` has no health check | Waves are ignored and the children sync in parallel | The bootstrap patches `argocd-cm` with the `argoproj.io/Application` health check |
+| Argo CD's label tracking collides with the `app.kubernetes.io/instance` label that charts set | Resources flap between apps | The bootstrap sets `application.resourceTrackingMethod: annotation`, which is the default in 3.x |
+| The first sync prunes or overwrites live state | Outage during the takeover | In takeover mode, automated sync runs without prune. PVCs, namespaces and CRDs get `Prune=false`/`Delete=false` (Argo CD) or `kustomize.toolkit.fluxcd.io/prune: disabled` (Flux). `diff` shows the changes before the sync |
+| Objects applied with `kubectl apply` have a client-side `last-applied-configuration` | A field that is missing from Git is deleted on the first sync. For example, `replicas` goes back to 1 | Takeover uses SSA, and Argo CD apps set `ClientSideApplyMigration=false`, so fields owned by other managers are left alone |
+| `replicas` is managed by an HPA | The GitOps tool and the HPA fight over the value | `spec.replicas` is removed from workloads targeted by an HPA |
+| Some fields are immutable (Job templates, Service `clusterIP`, PVC specs, Deployment selectors) | Sync fails on adoption | Cluster-allocated fields are removed, and completed Jobs are excluded by default. `diff` reports conflicts on immutable fields |
+| Secrets end up in Git | Credentials leak | A strategy decides what happens to Secrets: `skip` (the default, reported), `local` (git-ignored files), `sops`, `sealed-secrets` (sealed in-process with the target cluster's certificate) or `external-secrets` (one ExternalSecret per Secret) |
+| Manifests contain values specific to an environment (hostnames, registries, storage and ingress classes, namespaces) | Settings of the test environment are copied into uat | Transforms rewrite them, globally or per environment. Transforms for one environment become Kustomize patches or Helm values overlays |
+| APIs were removed in the Kubernetes version of the target | Apply fails | `check` verifies every exported GVK, StorageClass and IngressClass against the target |
+| `CreateNamespace=true` drops namespace labels and annotations (PSA, istio-injection) | Security and mesh settings are lost | Namespace objects are exported and applied in their own early phase |
+| cert-manager injects `caBundle` into webhooks and APIServices | Permanent drift | `caBundle` is removed when an injection annotation is present |
 
 ## 3. Architecture
 
@@ -92,198 +98,247 @@ kubectl-neat, argocd-autopilot), and how gitopsify handles each one.
          output directory ── git push ── check / diff / adopt / bootstrap / status
 ```
 
-Every cluster connection goes through `kube.Connect`, which resolves an
-`Access` (kubeconfig files and context, or an explicit server with a token,
-token file or client certificate, CA and TLS settings, proxy, impersonation,
-in-cluster) the way kubectl does, and explains failures per platform (missing
-credential plugins, expired logins, untrusted certificates, unreachable
-servers). The source and every environment use the same type, in the
-configuration and on the command line (`--x` and `--target-x`).
+Every cluster connection goes through `kube.Connect`, which resolves an `Access`
+the way kubectl does. An `Access` can contain:
 
-The source can also be a set of files (`--from-file`: `kubectl get -A -o
-yaml` dumps or manifest directories), which replaces discovery; resource
-scopes then come from a built-in table and the CRDs among the objects. The
-golden tests use this to run the whole pipeline without a cluster.
+* Kubeconfig files and a context, or an explicit server
+* A token, a token file or a client certificate
+* CA and TLS settings, a proxy and impersonation
+* In-cluster access
 
-Every stage works on one in-memory `Inventory`, so `scan` (stop after
-grouping), `generate` (all stages) and `migrate` (generate + push + bootstrap)
-share the same code path. Rendering produces an in-memory file tree, which
-keeps renderers pure and testable with golden files.
+`kube.Connect` also explains connection failures per platform: missing credential
+plugins, expired logins, untrusted certificates and unreachable servers. The
+source and every environment use the same type, both in the configuration and on
+the command line (`--x` and `--target-x`).
+
+The source can also be a set of files, passed with `--from-file`. These can be
+`kubectl get -A -o yaml` dumps or directories of manifests. In this case there is
+no discovery, and resource scopes come from a built-in table and from the CRDs
+among the objects. The golden tests use this to run the whole pipeline without a
+cluster.
+
+Every stage works on one in-memory `Inventory`. This lets the commands share the
+same code path: `scan` stops after grouping, `generate` runs all stages, and
+`migrate` runs `generate`, pushes the result and bootstraps the target. Rendering
+produces an in-memory file tree. The renderers therefore have no side effects and
+can be tested with golden files.
 
 ## 4. Maturity levels
 
 | Level | Command | What you get |
 |-------|---------|--------------|
-| 0. Inventory | `gitopsify scan` | Table/JSON/YAML of apps, objects, exclusions with reasons, warnings |
-| 1. Manifests | `generate --tool none` | Clean Kustomize bases and overlays, Helm apps as `helmCharts:` Kustomizations. Wire any GitOps tool to it yourself |
-| 2. GitOps config | `generate --tool argocd\|flux` | Level 1 plus Applications / ApplicationSets / AppProjects or Flux Kustomizations / HelmReleases / sources, ordering, bootstrap manifests and a README |
-| 3. Bootstrapped | `bootstrap` or `migrate` | Level 2 pushed to Git, Argo CD or Flux installed in the target, repository credentials and the root object applied |
-| 4. Takeover | `generate --adopt`, `check`, `diff`, `adopt` | Safe sync options for objects that already exist in the target, a pre-sync diff, Helm release secret clean-up |
+| 0. Inventory | `gitopsify scan` | A table, JSON or YAML with apps, objects, exclusions with reasons, and warnings |
+| 1. Manifests | `generate --tool none` | Clean Kustomize bases and overlays, with Helm apps as `helmCharts:` Kustomizations. You can connect any GitOps tool to them yourself |
+| 2. GitOps config | `generate --tool argocd\|flux` | Level 1, plus Applications, ApplicationSets and AppProjects, or Flux Kustomizations, HelmReleases and sources. Also includes ordering, bootstrap manifests and a README |
+| 3. Bootstrapped | `bootstrap` or `migrate` | Level 2 pushed to Git, Argo CD or Flux installed in the target, and the repository credentials and the root object applied |
+| 4. Takeover | `generate --adopt`, `check`, `diff`, `adopt` | Safe sync options for objects that already exist in the target, a diff before the first sync, and clean-up of Helm release secrets |
 
 ## 5. Output layouts
 
 ### Argo CD patterns
 
-* **app-of-apps** (default): `argocd/<env>/root.yaml` is applied once; it
-  points at `argocd/<env>/apps/`, which holds one `Application` per app with a
-  `sync-wave` annotation.
-* **applicationset**: one `ApplicationSet` per environment with a Git **files**
-  generator over `argocd/<env>/config/<app>.json`. Helm, vendored-chart and
-  Kustomize apps share it through `templatePatch`. Ordering uses the progressive-sync `RollingSync`
-  strategy keyed on the `gitopsify.io/wave` label (experimental in Argo CD; the
-  bootstrap enables it).
-* **single**: one `Application` over a Kustomization that lists every app, for
-  small clusters.
+* `app-of-apps` is the default. `argocd/<env>/root.yaml` is applied once and
+  points at `argocd/<env>/apps/`. That directory has one `Application` per app
+  with a `sync-wave` annotation.
+* `applicationset` generates one `ApplicationSet` per environment, with a Git
+  files generator over `argocd/<env>/config/<app>.json`. Helm, vendored-chart and
+  Kustomize apps share the ApplicationSet through `templatePatch`. Apps are
+  ordered with the progressive-sync `RollingSync` strategy, keyed on the
+  `gitopsify.io/wave` label. Progressive syncs are experimental in Argo CD, and
+  the bootstrap enables them.
+* `single` generates one `Application` over a Kustomization that lists every app.
+  It is meant for small clusters.
 
-Helm apps are multi-source Applications: the chart from its repository and
-`$values/apps/<app>/{base,envs/<env>}/values.yaml` from Git.
+Helm apps are multi-source Applications. The chart comes from its repository, and
+the values come from `$values/apps/<app>/{base,envs/<env>}/values.yaml` in Git.
 
 ### Flux
 
-Mirrors `flux bootstrap` and the flux2-kustomize-helm-example layout:
-`clusters/<env>/flux-system/` (`GitRepository` + root `Kustomization`),
-`clusters/<env>/apps/<app>.yaml` (one `Kustomization` per app with `dependsOn`
-and `wait`). Helm apps are a `HelmRelease` + `HelmRepository`/`OCIRepository`
-with values in a `ConfigMap` generated from `values.yaml`, and an environment
-values overlay passed as a second `valuesFrom`.
+The layout follows `flux bootstrap` and the flux2-kustomize-helm-example
+repository:
+
+* `clusters/<env>/flux-system/` contains the `GitRepository` and the root
+  `Kustomization`.
+* `clusters/<env>/apps/<app>.yaml` contains one `Kustomization` per app, with
+  `dependsOn` and `wait`.
+
+A Helm app is a `HelmRelease` with a `HelmRepository` or `OCIRepository`. Its
+values are in a `ConfigMap` generated from `values.yaml`. The values overlay of an
+environment is passed as a second `valuesFrom`.
 
 ### Environment layouts
 
-* **folder-per-env** (default): `apps/<app>/base` + `apps/<app>/envs/<env>`.
-* **repo-per-env**: one self-contained tree per environment under
-  `<out>/<env>/`, each meant to be its own repository.
+* `folder-per-env` is the default. It writes `apps/<app>/base` and
+  `apps/<app>/envs/<env>`.
+* `repo-per-env` writes one self-contained tree per environment under
+  `<out>/<env>/`. Each tree is meant to be its own repository.
 
-Branch-per-environment is deliberately not offered: it is the pattern the Argo
-CD and Flux maintainers advise against (merge drift, no single view of
-differences).
+There is no branch-per-environment layout. The Argo CD and Flux maintainers advise
+against this pattern because branches drift when they are merged, and because there
+is no single view of the differences between environments.
 
 ## 6. Ordering model
 
-1. **Phase** of each app: `crds` (-30), `namespaces` (-20), `cluster` (-10),
-   `platform` (-5: apps that own CRDs, admission webhooks, APIServices,
-   IngressClasses or StorageClasses), `apps` (0), `custom-resources` (10).
-2. **Inferred dependencies**: an app that contains custom resources depends on
-   the app that owns their CRD; apps that contain SealedSecrets or
-   ExternalSecrets depend on the app that runs that controller.
-3. **Explicit** `ordering.waves` (app → wave, globs allowed) and
-   `ordering.dependsOn` (app → apps).
-4. Waves are the longest-path layering of the dependency graph, starting from
-   the phase wave. Cycles are reported as errors.
+1. Each app is assigned a phase, and each phase has a starting wave:
 
-Argo CD gets waves (Applications) and `SkipDryRunOnMissingResource` where a CRD
-comes from another app. Flux gets `dependsOn` to every app in the closest lower
-wave plus explicit dependencies, and `wait: true` on crds/platform apps.
+   | Phase | Wave |
+   |-------|------|
+   | `crds` | -30 |
+   | `namespaces` | -20 |
+   | `cluster` | -10 |
+   | `platform` | -5 |
+   | `apps` | 0 |
+   | `custom-resources` | 10 |
+
+   The `platform` phase is for apps that own CRDs, admission webhooks,
+   APIServices, IngressClasses or StorageClasses.
+
+2. Dependencies are inferred. An app that contains custom resources depends on
+   the app that owns their CRD. An app that contains SealedSecrets or
+   ExternalSecrets depends on the app that runs that controller.
+3. Users can add explicit settings. `ordering.waves` maps an app to a wave and
+   accepts globs. `ordering.dependsOn` maps an app to other apps.
+4. Waves are the longest-path layering of the dependency graph, starting from the
+   wave of the phase. Cycles are reported as errors.
+
+For Argo CD, waves are set on the Applications. `SkipDryRunOnMissingResource` is
+added where a CRD comes from another app.
+
+For Flux, each app gets a `dependsOn` on every app in the closest lower wave, plus
+its inferred and explicit dependencies. CRD and platform apps also get `wait: true`.
 
 ## 7. Takeover (adoption) model
 
 | Concern | Argo CD | Flux |
 |---------|---------|------|
-| Ownership marker | `argocd.argoproj.io/tracking-id` written on first sync | `kustomize.toolkit.fluxcd.io/*` labels written on first apply |
-| Apply method | `ServerSideApply=true`, `ClientSideApplyMigration=false` | SSA always |
-| Pruning | `automated.prune: false` until the user turns it on | `prune: true` only prunes what Flux applied (inventory), so it is safe |
-| Stateful objects | `Prune=false,Delete=false` on PVCs, Namespaces, CRDs | `kustomize.toolkit.fluxcd.io/prune: disabled` |
-| Helm releases | Rendered by Argo CD; old release secrets backed up and deleted by `adopt` | `HelmRelease` with the same `releaseName`, `targetNamespace` and `storageNamespace` upgrades the existing release in place |
-| Verification | `gitopsify diff` server-side dry-run of every generated object against the target | same |
+| Ownership marker | `argocd.argoproj.io/tracking-id`, written on the first sync | `kustomize.toolkit.fluxcd.io/*` labels, written on the first apply |
+| Apply method | `ServerSideApply=true`, `ClientSideApplyMigration=false` | Always SSA |
+| Pruning | `automated.prune: false` until the user turns it on | `prune: true`. This is safe because Flux only prunes what it applied (its inventory) |
+| Stateful objects | `Prune=false,Delete=false` on PVCs, Namespaces and CRDs | `kustomize.toolkit.fluxcd.io/prune: disabled` |
+| Helm releases | Rendered by Argo CD. `adopt` backs up and deletes the old release secrets | A `HelmRelease` with the same `releaseName`, `targetNamespace` and `storageNamespace` upgrades the existing release in place |
+| Verification | `gitopsify diff` runs a server-side dry run of every generated object against the target | Same as Argo CD |
 
 ## 8. Secrets
 
 | Strategy | Output | Requirement in target |
 |----------|--------|-----------------------|
-| `skip` (default) | Nothing; listed in `MIGRATION_REPORT.md` | Create them yourself |
-| `local` | `<out>/.secrets/<ns>/<name>.yaml`, git-ignored | `kubectl apply -f .secrets/` once |
-| `plain` | Secret manifests in the app (needs `--allow-plain-secrets`) | none — never for real credentials |
-| `sops` | Encrypted with the `sops` binary, `.sops.yaml` written | Flux: decryption secret; Argo CD: KSOPS or helm-secrets |
-| `sealed-secrets` | `SealedSecret` sealed in-process (RSA-OAEP + AES-GCM, strict scope) with the target controller's certificate | sealed-secrets controller |
-| `external-secrets` | `ExternalSecret` per Secret using a configured store | External Secrets Operator + the values in the backend (`local` copies are written to help load them) |
+| `skip` (default) | Nothing. The Secrets are listed in `MIGRATION_REPORT.md` | Create them yourself |
+| `local` | `<out>/.secrets/<ns>/<name>.yaml`, git-ignored | Run `kubectl apply -f .secrets/` once |
+| `plain` | Secret manifests in the app (needs `--allow-plain-secrets`) | None. Never use this for real credentials |
+| `sops` | Secrets encrypted with the `sops` binary, and a `.sops.yaml` | Flux needs the decryption secret. Argo CD needs KSOPS or helm-secrets |
+| `sealed-secrets` | `SealedSecret`s sealed in-process (RSA-OAEP and AES-GCM, strict scope) with the certificate of the target's controller | The sealed-secrets controller |
+| `external-secrets` | One `ExternalSecret` per Secret, using a configured store | External Secrets Operator, and the values in the backend. `local` copies are written to help load them |
 
 ## 9. Commands
 
 | Command | Purpose |
 |---------|---------|
-| `init` | Write `gitopsify.yaml`, interactively (Charm `huh`) or from flags |
-| `scan` | Inventory of the source cluster; `--show-excluded` explains every exclusion |
-| `generate` | Run the pipeline and write the repository |
-| `check` | Preflight against the target: API versions, StorageClasses, IngressClasses, existing owners |
-| `diff` | Server-side dry-run of the generated manifests against the target |
-| `adopt` | Prepare a target for takeover (Helm release secrets backup/delete) |
-| `bootstrap` | Install Argo CD or Flux, configure repository access, apply the root object |
-| `migrate` | `generate` → git commit/push → `check` → `bootstrap`, with confirmations |
-| `status` | Sync and health of an environment's Argo CD or Flux objects; `--wait` |
-| `doctor` | Tools, configuration, cluster access, identity and permissions, Git remotes |
+| `init` | Writes `gitopsify.yaml`, interactively (with Charm `huh`) or from flags |
+| `scan` | Shows the inventory of the source cluster. `--show-excluded` explains every exclusion |
+| `generate` | Runs the pipeline and writes the repository |
+| `check` | Checks API versions, StorageClasses, IngressClasses and existing owners in the target |
+| `diff` | Runs a server-side dry run of the generated manifests against the target |
+| `adopt` | Prepares a target for takeover by backing up or deleting Helm release secrets |
+| `bootstrap` | Installs Argo CD or Flux, configures repository access and applies the root object |
+| `migrate` | Runs `generate`, commits and pushes, then runs `check` and `bootstrap`, with confirmations |
+| `status` | Shows sync and health of an environment's Argo CD or Flux objects. `--wait` waits until they are healthy |
+| `doctor` | Checks tools, configuration, cluster access, identity and permissions, and Git remotes |
 | `skills` | Installs the agent skills for AI coding agents |
+| `rules` | Lists the exclusion rules |
+| `export` | Exports a tool such as Grafana to Terraform or Crossplane, through a provider |
+| `provider` | Searches, installs, lists and removes providers |
+| `ui` | Runs the web UI for one person |
+| `server` | Runs the web UI and API for a team |
+| `login`, `logout`, `whoami` | Sign in to a gitopsify server, sign out, and show the current user |
+| `run` | Starts and follows runs on a gitopsify server |
 
 ## 10. Prior art
 
-| Project | What it does | Gap gitopsify fills |
+| Project | What it does | How gitopsify differs |
 |---------|--------------|---------------------|
-| Konveyor Crane | export → transform (JSONPatch plugins) → apply, per namespace | No Helm awareness, no GitOps tool output, no ordering |
-| kube-dump, katafygio | Dump cluster YAML to Git | Backups, not deployable GitOps config; no defaults removal |
-| kubectl-neat | Clean one object | Single object, no grouping or GitOps |
-| `flux export` | Exports Flux objects | Only for things already in Flux |
-| argocd-autopilot | Opinionated Argo CD repo bootstrap | Starts from nothing; does not import existing workloads |
-| helmify | Manifests → Helm chart | Different goal (chart authoring) |
+| Konveyor Crane | Exports, transforms (with JSONPatch plugins) and applies, per namespace | Crane has no Helm awareness, no output for GitOps tools and no ordering |
+| kube-dump, katafygio | Dump cluster YAML to Git | They produce backups that are not deployable GitOps configuration, and they do not remove defaults |
+| kubectl-neat | Cleans one object | It handles a single object and has no grouping or GitOps output |
+| `flux export` | Exports Flux objects | It only works for objects that are already in Flux |
+| argocd-autopilot | Bootstraps an opinionated Argo CD repository | It starts from nothing and does not import existing workloads |
+| helmify | Converts manifests to a Helm chart | It has a different goal, which is chart authoring |
 
 ## 11. Decisions that came from testing against real clusters
 
 | Finding | Decision |
 |---------|----------|
 | The Deployment controller copies `meta.helm.sh/*` annotations onto ReplicaSets | Helm ownership is only assigned to objects without a controller `ownerReference` |
-| CNI/CSI/kind components install cluster-wide RBAC outside system namespaces (`kindnet`, `local-path-provisioner`) | The `system-component-rbac` rule excludes bindings whose subjects are all system service accounts, and ClusterRoles only such bindings use |
-| Applying gitopsify's `argocd-cm` keys with the field manager that applied the install removed the install's labels, and Argo CD ignores unlabelled ConfigMaps | Settings layered on upstream objects use their own field manager (`gitopsify-settings`) |
-| Label values must start with an alphanumeric character | Waves are encoded as `w-30`, `w0`, … in labels (sync-wave annotations keep the number) |
-| One Argo CD often serves several environments generated by separate runs; un-prefixed Application names collided | Application names are always `<env>-<app>`; the default AppProject is `gitopsify-<env>` |
-| The Git files generator reserves `.path` in Go templates | ApplicationSet parameters are `appName`/`appPath` |
-| `yaml.v3` writes YAML 1.2, kubectl reads YAML 1.1 (`n`, `on`, `yes` become booleans) | Those words are always quoted |
-| Kubernetes 1.37 bumps a Deployment's `generation` on annotation changes | A takeover shows generation bumps from the tracking annotation without a rollout; the takeover test compares pod UIDs, not generations |
-| Helm test hooks appear in `helm template` output but are never installed | `diff` renders charts with `--skip-tests` and ignores hook objects |
-| kustomize's Helm support runs `helm version -c`, which Helm 4 removed | The plain apply script installs Helm apps with `helm upgrade --install`; it also defaults namespaces and keeps hooks, which `helmCharts:` rendering didn't |
-| A dry run creates nothing, so CRs fail when their CRDs come from an earlier wave | The apply script's `--dry-run` reports such waves and continues |
-| k3s installs its own CRDs (`addons.k3s.cattle.io`, `helmcharts.helm.cattle.io`) without Helm annotations, and CNIs create theirs at runtime | The `platform-crds` rule excludes CRDs of distribution, cloud and CNI API groups; applying the source's copies could break the target's platform |
-| client-go no longer registers the `oidc` auth provider by itself | gitopsify imports the auth plugins, so `auth-provider: oidc` kubeconfigs work, and the removed gcp/azure providers fail with a pointer to their replacement |
-| An exec credential plugin can wait for terminal input forever | `--no-input` marks stdin unavailable to plugins, so they fail instead of hanging |
-| `--server` with the current context's credentials sends them to another server | An explicit server without a kubeconfig or context ignores the kubeconfig |
-| `generate --push` into a new directory can't push onto a remote branch with history | The remote branch is checked out into the empty output directory first |
-| A crafted `.gitopsify/generated.txt` could name files outside the output | Stale-file cleanup only removes local paths |
-| Charts render unset values as null (`ingressClassName:`); Helm drops them, so k3s's default IngressClass fills the field in, and applying the null would remove it in a takeover | Rendered chart objects lose their null values before they're compared or written |
-| k3s applies its packaged add-ons with Wrangler's objectset, and metrics-server's APIService points into `kube-system` | objectset-applied objects count as platform-managed; registrations served from system namespaces aren't migrated |
-| Over slow links, large list pages (Helm release Secrets reach 1 MB each) outlast the API server's 60-second request limit and arrive as HTTP/2 stream resets | Lists use pages of 100, retry stream resets and halve the page on each retry |
-| kubelet pulls images one at a time; Flux's seven images took over 10 minutes on a slow registry link | `bootstrap` waits 15 minutes by default and names the pods still pulling, crash-looping or unschedulable |
-| Argo CD 3 keeps resource health out of the Application, so "Degraded" came without a reason, and an HPA without CPU requests stays Degraded forever | `status` inspects the app's HPAs, PVCs, Ingresses and workloads to say why; `--wait` gives up once apps stay Degraded; `--wait-for synced` for clusters without metrics or ingress controllers; scan warns about such HPAs |
+| CNI, CSI and kind components install cluster-wide RBAC outside system namespaces (`kindnet`, `local-path-provisioner`) | The `system-component-rbac` rule excludes bindings whose subjects are all system service accounts, and ClusterRoles that are only used by such bindings |
+| Applying gitopsify's `argocd-cm` keys with the field manager that applied the install removed the labels of the install. Argo CD ignores ConfigMaps without those labels | Settings that are layered on upstream objects use their own field manager (`gitopsify-settings`) |
+| Label values must start with an alphanumeric character | Waves are encoded as `w-30`, `w0` and so on in labels. Sync-wave annotations keep the number |
+| One Argo CD often serves several environments that were generated by separate runs. Application names without a prefix collided | Application names are always `<env>-<app>`, and the default AppProject is `gitopsify-<env>` |
+| The Git files generator reserves `.path` in Go templates | The ApplicationSet parameters are named `appName` and `appPath` |
+| `yaml.v3` writes YAML 1.2 but kubectl reads YAML 1.1, where `n`, `on` and `yes` become booleans | Those words are always quoted |
+| Kubernetes 1.37 increments the `generation` of a Deployment when its annotations change | The tracking annotation increments the generation in a takeover, without a rollout. The takeover test therefore compares pod UIDs and ignores generations |
+| Helm test hooks appear in the output of `helm template` but are never installed | `diff` renders charts with `--skip-tests` and ignores hook objects |
+| kustomize's Helm support runs `helm version -c`, which was removed in Helm 4 | The plain apply script installs Helm apps with `helm upgrade --install`. It also sets default namespaces and keeps hooks, which rendering through `helmCharts:` did not do |
+| A dry run creates nothing, so custom resources fail when their CRDs come from an earlier wave | The apply script reports such waves with `--dry-run` and continues |
+| k3s installs its own CRDs (`addons.k3s.cattle.io`, `helmcharts.helm.cattle.io`) without Helm annotations, and CNIs create theirs at runtime | The `platform-crds` rule excludes CRDs in the API groups of distributions, clouds and CNIs. Applying the copies from the source could break the platform of the target |
+| client-go no longer registers the `oidc` auth provider by itself | gitopsify imports the auth plugins, so kubeconfigs with `auth-provider: oidc` work. The gcp and azure providers were removed upstream, and using them fails with an error that names their replacement |
+| An exec credential plugin can wait for terminal input forever | `--no-input` tells plugins that stdin is unavailable, so they fail and do not hang |
+| Using `--server` with the credentials of the current context sends them to another server | The kubeconfig is ignored when a server is given without a kubeconfig or context |
+| `generate --push` into a new directory cannot push to a remote branch that has history | The remote branch is checked out into the empty output directory first |
+| A crafted `.gitopsify/generated.txt` could name files outside the output | Cleanup of stale files only removes local paths |
+| Charts render unset values as null (`ingressClassName:`). Helm drops them, so the default IngressClass of k3s fills the field in. Applying the null in a takeover would remove the field | Null values are removed from rendered chart objects before they are compared or written |
+| k3s applies its packaged add-ons with Wrangler's objectset, and the APIService of metrics-server points into `kube-system` | Objects applied with objectset count as platform-managed. Registrations served from system namespaces are not migrated |
+| Over slow links, large list pages take longer than the API server's 60-second request limit and arrive as HTTP/2 stream resets. Helm release Secrets can be 1 MB each | Lists use pages of 100. Stream resets are retried, and each retry halves the page size |
+| The kubelet pulls images one at a time. Flux's seven images took over 10 minutes on a slow registry link | `bootstrap` waits 15 minutes by default. It names the pods that are still pulling, crash-looping or unschedulable |
+| Argo CD 3 does not store resource health in the Application, so "Degraded" was reported without a reason. An HPA whose workload has no CPU requests stays Degraded forever | `status` inspects the HPAs, PVCs, Ingresses and workloads of the app to find the reason. `--wait` gives up once apps stay Degraded. `--wait-for synced` is available for clusters without metrics or ingress controllers. `scan` warns about such HPAs |
 | Fresh CI runners have no Git identity | Commits fall back to `gitopsify <gitopsify@users.noreply.github.com>` |
-| Object names may be 253 characters; file names only 255 bytes | Long file names are shortened with a hash; long app names too, so they stay unique |
+| Object names can be 253 characters long, but file names are limited to 255 bytes | Long file names are shortened with a hash. Long app names are shortened the same way so that they stay unique |
 
-The end-to-end test (`test/e2e/run.sh`) checks the parts that unit tests can't,
-on kind: every authentication method (tokens, CAs, impersonation, an exec
-plugin, in-cluster), the round trip (generated manifests dry-run against the
-source change nothing but deliberate Helm drift), the plain apply script on a
-fresh cluster, Argo CD and Flux migrations synced with `bootstrap --wait`,
-Secrets sealed in-process and encrypted with SOPS and decrypted by the real
-controllers, and an Argo CD takeover of the source in which no pod restarts
-except the drifted Helm release. The live test (`test/live/hetzner/run.sh`)
-repeats the migrations and the takeover on remote k3s clusters pulling from a
-private GitHub repository over SSH.
+The end-to-end test (`test/e2e/run.sh`) runs on kind and covers what unit tests
+cannot:
+
+* Every authentication method: tokens, CAs, impersonation, an exec plugin and
+  in-cluster access.
+* The round trip. A dry run of the generated manifests against the source must
+  show no changes except deliberate Helm drift.
+* The plain apply script on a fresh cluster.
+* Argo CD and Flux migrations, synced with `bootstrap --wait`.
+* Secrets sealed in-process and Secrets encrypted with SOPS, decrypted by the real
+  controllers.
+* An Argo CD takeover of the source. No pod may restart except those of the
+  drifted Helm release.
+
+The live test (`test/live/hetzner/run.sh`) repeats the migrations and the takeover
+on remote k3s clusters that pull from a private GitHub repository over SSH.
 
 ## 12. AI agents
 
-The CLI deliberately stops where judgement, organization permissions or other
-systems start: creating Git repositories and deploy keys on a host, installing
-operators, loading secret managers, enabling pruning. The agent skills in
-`skills/` encode those steps for AI coding agents, with a recommended default
-for each decision and the alternatives, and with hard rules: no cluster change
-or repository creation without the person's yes, no Secret values in output,
-the source cluster is never touched. They use the Agent Skills format, are
-embedded in the binary (`gitopsify skills install`), and are packaged as a
-Claude Code plugin marketplace and a Gemini CLI extension from the repository
-root.
+Some steps need judgement, permissions in the organization or access to other
+systems. The CLI deliberately does not do them:
+
+* Creating Git repositories and deploy keys on a host
+* Installing operators
+* Loading secret managers
+* Enabling pruning
+
+The agent skills in `skills/` describe these steps for AI coding agents. Each
+decision has a recommended default and a list of alternatives. The skills also set
+rules that agents must always follow:
+
+* Do not change a cluster or create a repository until the person has agreed.
+* Do not print Secret values.
+* Never modify the source cluster.
+
+The skills use the Agent Skills format. They are embedded in the binary and
+installed with `gitopsify skills install`. The repository root is also packaged as
+a Claude Code plugin marketplace and a Gemini CLI extension.
 
 ## 13. Known limitations
 
-* The heuristic cleaner removes the defaults it knows; unusual defaults from
-  newer Kubernetes versions stay in the output until the table learns them.
-  `managed-fields` mode does not have this problem for objects applied with SSA
-  (`kubectl apply --server-side`, Helm 4, Argo CD/Flux).
-* Helm charts with subcharts cannot be vendored from the release (subcharts are
-  not stored); such releases fall back to rendered manifests when the
-  repository cannot be resolved.
-* Helm hooks are kept in `manifests` mode as annotated objects; Argo CD maps
-  them to its own hooks, Flux applies them as plain objects.
+* The heuristic cleaner only removes the defaults it knows. Unusual defaults from
+  newer Kubernetes versions stay in the output until they are added to the table.
+  `managed-fields` mode does not have this problem for objects that were applied
+  with SSA (`kubectl apply --server-side`, Helm 4, Argo CD or Flux).
+* Helm charts with subcharts cannot be vendored from the release, because the
+  release does not store the subcharts. If the repository of such a release cannot
+  be resolved, gitopsify falls back to the rendered manifests.
+* In `manifests` mode, Helm hooks are kept as annotated objects. Argo CD maps them
+  to its own hooks. Flux applies them as plain objects.

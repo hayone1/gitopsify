@@ -34,6 +34,9 @@ releases can contain breaking changes. These are listed under "Changed".
 - gitopsify no longer regenerates an output directory from a different cluster
   unless you pass `--force`.
 - `migrate --env` no longer changes the files of other environments.
+- The next steps that `generate` prints now include `-c <output>/gitopsify.yaml` when
+  you used flags that are not in your `gitopsify.yaml`. Without it, the commands did
+  not use those options.
 
 ### Security
 

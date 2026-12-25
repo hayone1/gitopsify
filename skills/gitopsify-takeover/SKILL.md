@@ -1,13 +1,14 @@
 ---
 name: gitopsify-takeover
-description: Have Argo CD or Flux take over a running Kubernetes cluster in place with gitopsify, without restarting or deleting anything - generate --adopt, a clean diff, retiring Helm release records, bootstrap, verifying that no pod restarted, and turning pruning on later. Use when the target of the migration is the cluster the objects already run in.
+description: Have Argo CD or Flux take over a running Kubernetes cluster in place with gitopsify, without restarting or deleting anything. Covers generate --adopt, getting a clean diff, removing Helm release records, bootstrap, verifying that no pod restarted, and turning pruning on later. Use when the target of the migration is the cluster the objects already run in.
 ---
 
 # In-place takeover
 
-The goal: the first sync changes nothing that matters. Nothing is deleted,
-pods keep running, and only deliberate differences (for example drift on a
-Helm release) are corrected, with the person's agreement.
+Use this skill when Argo CD or Flux should manage a cluster that already runs the
+objects. The first sync should not delete anything or restart any pods. It should
+only correct differences that the person has agreed to, for example drift on a Helm
+release.
 
 ## 1. Generate with takeover settings
 
@@ -16,64 +17,77 @@ gitopsify generate --context prod --env prod=prod --tool argocd --adopt \
   --repo-url <url> --secrets sealed-secrets
 ```
 
-`--adopt` turns automated pruning off (Argo CD), applies with server-side
-apply without migrating client-side fields
-(`ClientSideApplyMigration=false`), never prunes or deletes PVCs, PVs,
-Namespaces and CRDs (`adopt.protectKinds`), and puts Flux Helm drift detection
-in `warn` mode. Flux keeps `prune: true`: it only prunes what it applied
-itself. Portability warnings are skipped, since the environment stays.
+`--adopt` changes the generated configuration as follows:
+
+- Automated pruning is turned off for Argo CD. Flux keeps `prune: true`, because it
+  only prunes objects that it applied itself.
+- Objects are applied with server-side apply, without migrating client-side fields
+  (`ClientSideApplyMigration=false`).
+- PVCs, PVs, Namespaces and CRDs are never pruned or deleted
+  (`adopt.protectKinds`).
+- Flux Helm drift detection is set to `warn`.
+- Portability warnings are skipped, because the environment stays the same.
+
+The options are saved in `gitops/gitopsify.yaml`, which the following commands read.
+Only leave out `-c` if your own `./gitopsify.yaml` contains the same options
+(`output.tool`, `adopt.enabled`, `secrets.strategy` and `environments`). Kubeconfig
+paths and tokens are not saved, so pass those flags again.
 
 ## 2. Prove the first sync is a no-op
 
 ```sh
-gitopsify diff --env prod
+gitopsify diff -c gitops/gitopsify.yaml --env prod
 ```
 
-Every `~` (change) needs an explanation:
+Find the reason for every change (`~`) and every object that is only in Git (`+`):
 
-- Helm drift (someone ran `kubectl edit` on a chart object): keep the live
-  value by putting it into the values, or accept that Git wins.
-- Fields owned by a controller the cleaner removed: add the field manager to
-  `clean.controllerManagers` or the field to a transform, then regenerate.
-- Objects only in Git (`+`): expected for generated SealedSecrets; anything
-  else means the export picked up something new.
+- Helm drift, when someone ran `kubectl edit` on an object from a chart. Add the live
+  value to the Helm values to keep it, or accept that the value from Git is applied.
+- Fields owned by a controller that were removed by the cleaner. Add the field
+  manager to `clean.controllerManagers` or the field to a transform, then generate
+  again.
+- Objects that are only in Git (`+`). This is expected for generated SealedSecrets.
+  For anything else, the export picked up something new.
 
-Repeat until the diff shows only what the person agreed to. In CI:
-`gitopsify diff --env prod --exit-code` fails when anything would change.
+Repeat this until the diff only shows changes that the person agreed to. In CI,
+`gitopsify diff -c gitops/gitopsify.yaml --env prod --exit-code` fails if anything would change.
 
 ## 3. Record the baseline
 
-Pod UIDs prove afterwards that nothing restarted:
+Save the pod UIDs, so that you can check afterwards that nothing restarted:
 
 ```sh
 kubectl --context prod get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid --no-headers | sort > pods-before.txt
 ```
 
-Don't compare Deployment `generation`: Kubernetes 1.37 bumps it when the
-tracking annotation is added, without a rollout.
+Don't compare the `generation` of Deployments. Kubernetes 1.37 increases it when the
+tracking annotation is added, even though there is no rollout.
 
 ## 4. Retire stale Helm release records (Argo CD and plain manifests)
 
-Argo CD renders charts itself, so the cluster's Helm records go stale and a
-later `helm upgrade` would fight it. With Flux, HelmReleases reuse the records;
-keep them.
+Argo CD renders charts itself, so the Helm release records in the cluster become out
+of date and a later `helm upgrade` would conflict with Argo CD. Keep the records if
+you use Flux, because HelmReleases reuse them.
 
 ```sh
-gitopsify adopt --env prod --dry-run
-gitopsify adopt --env prod --helm-records backup-delete    # asks first; backups in .gitopsify-backup/
+gitopsify adopt -c gitops/gitopsify.yaml --env prod --dry-run
+gitopsify adopt -c gitops/gitopsify.yaml --env prod --helm-records backup-delete
 ```
+
+The last command asks for confirmation and writes backups to `.gitopsify-backup/`.
 
 ## 5. Push, bootstrap, watch
 
-Push (the `gitopsify-git-remote` skill), then with the person's go-ahead:
+Push the repository with the `gitopsify-git-remote` skill. Then, with the person's
+go-ahead, run:
 
 ```sh
-gitopsify bootstrap --env prod --wait
-gitopsify status --env prod
+gitopsify bootstrap -c gitops/gitopsify.yaml --env prod --wait
+gitopsify status -c gitops/gitopsify.yaml --env prod
 ```
 
-If Argo CD or Flux already runs there, apply only the root object instead of
-installing a second instance.
+If Argo CD or Flux already runs in the cluster, only apply the root object. Don't
+install a second instance.
 
 ## 6. Verify nothing restarted
 
@@ -84,15 +98,18 @@ diff pods-before.txt pods-after.txt   # only expected changes, such as a drifted
 
 ## 7. Later: turn pruning on
 
-Once the apps have synced cleanly for a while and the person agrees, set
-`output.argocd.prune: true` (or remove `--adopt` and regenerate), review the
-`diff`, push. Pruning deletes objects that are in the cluster but not in Git,
-so first check with Argo CD's "orphaned resources" view or `gitopsify scan`
-that nothing important is missing from Git.
+Wait until the apps have synced without problems for a while and the person agrees.
+Pruning deletes objects that are in the cluster but not in Git, so first check that
+nothing important is missing from Git. Use the "orphaned resources" view of Argo CD or
+`gitopsify scan` for this.
+
+Then remove `--adopt` (or `adopt.enabled: true`) and generate again. Argo CD pruning is
+then on by default. `output.argocd.prune: true` is rejected while adopt is enabled.
+Review the `diff` and push.
 
 ## Rollback
 
-Takeover is reversible because nothing was deleted: suspend the GitOps tool
-(`argocd app set <app> --sync-policy none`, `flux suspend kustomization --all`),
-and restore Helm records from `.gitopsify-backup/helm-records` with
-`kubectl apply -f` if Helm should manage a release again.
+You can undo a takeover because nothing was deleted. Suspend the GitOps tool with
+`argocd app set <app> --sync-policy none` or `flux suspend kustomization --all`. If
+Helm should manage a release again, restore its records from
+`.gitopsify-backup/helm-records` with `kubectl apply -f`.

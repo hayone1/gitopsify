@@ -1,5 +1,5 @@
-<!-- What changes for users, and why. Link the issue if there is one. -->
+<!-- Describe what changes for users and why. Link the issue if there is one. -->
 
-- [ ] A test fails without this change
-- [ ] `make build test lint` passes; `make golden` and `make docs` ran if output, commands or configuration changed
-- [ ] CHANGELOG.md, "Unreleased", if users will notice
+- [ ] There is a test that fails without this change
+- [ ] `make build test lint` passes. If output, commands or configuration changed, I also ran `make golden` and `make docs`
+- [ ] If users will notice the change, it is listed under "Unreleased" in CHANGELOG.md

@@ -46,31 +46,44 @@ func newExport(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export [provider]",
 		Short: "Export Grafana and other tools to Terraform or Crossplane",
-		Long: `Reads what a tool holds through a provider (see "gitopsify provider") and writes
-it as Terraform and/or Crossplane configuration: one Terraform root module and
-one Kustomization per instance and partition (Grafana organization, Keycloak
-realm, ...), with stable names, files for big JSON documents, and secrets kept
-out of Git.
+		Long: `Export the objects of a tool such as Grafana to Terraform or Crossplane
+configuration. The objects are read by a provider. Run "gitopsify provider" to
+find and install one.
 
-By default the configuration adopts the objects that were read: Terraform gets
-import blocks and Crossplane objects get external names, so the first plan
-changes nothing and deleting the configuration never deletes the objects.
---no-adopt writes configuration that creates them in another instance instead.
+Each partition of an instance (a Grafana organization or a Keycloak realm, for
+example) gets its own Terraform root module and Kustomization. Large JSON
+documents are written to separate files, and secrets are kept out of Git.
 
-On a terminal, export asks for what flags and the export file don't say, and
-offers to save the answers to gitopsify-<provider>.yaml. In CI, run it with
---no-input: it reads that file, takes credentials from the environment, and
-fails if the provider couldn't read everything (unless --allow-partial).
+By default, the generated configuration adopts the existing objects. Terraform
+uses import blocks and Crossplane uses external names, so the first plan does
+not change anything and deleting the configuration does not delete the objects.
+Use --no-adopt to create the objects in another instance instead.
 
-Exporting again into the same directory updates what changed in the tool. Names
-stay stable across renames, and objects that are no longer exported get
-Terraform "removed" blocks that forget them without destroying them.`,
-		Example: `  gitopsify export                                   # wizard
+When run in a terminal, the command prompts for anything that is not set by a
+flag or in the export file, and can save the answers to
+gitopsify-<provider>.yaml. In CI, use --no-input. The command then reads the
+export file, takes credentials from the environment, and fails if the provider
+could not read everything. Use --allow-partial to write the rest anyway.
+
+You can export to the same directory again to pick up changes. Names stay the
+same when an object is renamed in the tool. Objects that are no longer exported
+get a Terraform "removed" block, which removes them from the state without
+destroying them.`,
+		Example: `  # Choose the provider and the options interactively
+  gitopsify export
+
+  # Export one Grafana organization to Terraform
   gitopsify export grafana --to terraform --partition main-org
+
+  # Export only folders and dashboards, without prompts
   GRAFANA_URL=https://grafana.example.com GRAFANA_AUTH=admin:secret \
     gitopsify export grafana --no-input --kind Folder,Dashboard
+
+  # Show what would be written for some dashboards
   gitopsify export grafana --include 'Dashboard/main-org/kubernetes-*' --dry-run
-  gitopsify export --no-input                        # replays gitopsify-<provider>.yaml`,
+
+  # Export again using the choices saved in gitopsify-<provider>.yaml
+  gitopsify export --no-input`,
 		Args:        cobra.MaximumNArgs(1),
 		Annotations: map[string]string{noClusterFlags: ""},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,24 +91,24 @@ Terraform "removed" blocks that forget them without destroying them.`,
 		},
 	}
 	fs := cmd.Flags()
-	fs.StringArrayVar(&f.sets, "set", nil, "connection setting: name=value, or instance.name=value with several instances (repeatable; see gitopsify provider info)")
-	fs.StringSliceVar(&f.partitions, "partition", nil, "export only these partitions (organizations, realms...): names, IDs or globs (repeatable)")
+	fs.StringArrayVar(&f.sets, "set", nil, "connection setting as name=value, or instance.name=value if there are several instances. Run gitopsify provider info to list the settings (repeatable)")
+	fs.StringSliceVar(&f.partitions, "partition", nil, "export only these partitions, such as organizations or realms, by name, ID or glob (repeatable)")
 	fs.StringSliceVar(&f.kinds, "kind", nil, "export only these kinds (default: the provider's default kinds)")
-	fs.StringArrayVar(&f.include, "include", nil, "export only objects matching Kind/partition/name (globs; plus what they reference) (repeatable)")
-	fs.StringArrayVar(&f.exclude, "exclude", nil, "leave out objects matching Kind/partition/name (globs) (repeatable)")
-	fs.BoolVar(&f.noDeps, "no-deps", false, "with --include, don't pull in referenced objects")
-	fs.BoolVar(&f.prune, "prune", false, "stop managing objects exported before that the selection now leaves out (Terraform forgets them; their Crossplane files are removed)")
-	fs.StringSliceVar(&f.to, "to", nil, "formats to write: terraform, crossplane (default: all the provider supports)")
-	fs.BoolVar(&f.noAdopt, "no-adopt", false, "write configuration that creates the objects (no import blocks or external names)")
-	fs.StringVar(&f.secretValues, "secret-values", "", "secret values the tool returns: skip (variables/Secrets you fill in) or local (written to git-ignored files)")
+	fs.StringArrayVar(&f.include, "include", nil, "export only objects that match Kind/partition/name, and the objects they reference (globs, repeatable)")
+	fs.StringArrayVar(&f.exclude, "exclude", nil, "skip objects that match Kind/partition/name (globs, repeatable)")
+	fs.BoolVar(&f.noDeps, "no-deps", false, "do not add referenced objects when using --include")
+	fs.BoolVar(&f.prune, "prune", false, "stop managing objects from earlier exports that are no longer selected. They are removed from the Terraform state and their Crossplane files are deleted")
+	fs.StringSliceVar(&f.to, "to", nil, "formats to write: terraform, crossplane (default: all formats that the provider supports)")
+	fs.BoolVar(&f.noAdopt, "no-adopt", false, "write configuration that creates new objects, without import blocks or external names")
+	fs.StringVar(&f.secretValues, "secret-values", "", "what to do with secret values that the tool returns: skip (you fill in variables or Secrets) or local (write them to git-ignored files)")
 	fs.StringVarP(&o.output, "output", "o", "", "output directory (default ./<provider>)")
-	fs.BoolVar(&o.force, "force", false, "write into a non-empty directory that holds no earlier export")
-	fs.BoolVar(&f.dryRun, "dry-run", false, "read and show what would be written, without writing")
-	fs.BoolVar(&f.save, "save", false, "save the choices to the export file (gitopsify-<provider>.yaml)")
-	fs.BoolVar(&f.allowPartial, "allow-partial", false, "write even if the provider couldn't read everything, keeping the previous files of what it couldn't read")
-	fs.BoolVar(&f.install, "install", false, "install the provider (the version the export file pins) if it's missing")
-	fs.StringVar(&f.index, "index", "", "provider index: a URL or a file")
-	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "give up reading after this long")
+	fs.BoolVar(&o.force, "force", false, "write to a non-empty directory that does not contain an earlier export")
+	fs.BoolVar(&f.dryRun, "dry-run", false, "show what would be written, without writing it")
+	fs.BoolVar(&f.save, "save", false, "save the options to the export file (gitopsify-<provider>.yaml)")
+	fs.BoolVar(&f.allowPartial, "allow-partial", false, "write the output even if the provider could not read everything. Files of objects that could not be read are kept from the previous export")
+	fs.BoolVar(&f.install, "install", false, "install the provider if it is missing, using the version pinned in the export file")
+	fs.StringVar(&f.index, "index", "", "URL or file of the provider index")
+	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "maximum time to spend reading objects")
 	complete(fs, "to", config.FormatTerraform, config.FormatCrossplane)
 	complete(fs, "secret-values", config.SecretValuesSkip, config.SecretValuesLocal)
 	return cmd
