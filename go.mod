@@ -11,7 +11,7 @@ require (
 	github.com/evanphx/json-patch/v5 v5.9.11
 	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/hashicorp/hcl/v2 v2.26.0
-	github.com/hayone1/gitopsify/sdk v0.1.0
+	github.com/hayone1/gitopsify/sdk v0.1.1
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2
 	github.com/spf13/cobra v1.10.2

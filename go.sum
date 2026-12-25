@@ -107,8 +107,8 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 h1:vzlTzzi4tHLa/JQdIE5LeXw6SEX
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0/go.mod h1:FHXQZnW5pA0txiMr3jApv9uNJzZ+7mYZd+u+PPenCFU=
 github.com/hashicorp/hcl/v2 v2.26.0 h1:pTmpt49wfv20+9bsG9xdKsVNI6JNfvoZ/zlPN7c6UXI=
 github.com/hashicorp/hcl/v2 v2.26.0/go.mod h1:vR+FKETxoZAmRlHgFfKmuqivj+C4Izm/c66XkmZ3r7M=
-github.com/hayone1/gitopsify/sdk v0.1.0 h1:gpa9oijA6csFkIFGkOC2vdBvXN4hs8vcxRfIA1+ZPQU=
-github.com/hayone1/gitopsify/sdk v0.1.0/go.mod h1:dSe1H7xE69PNJT6W6AF4EUgSIP22mE/ZDYqs5tHnBoE=
+github.com/hayone1/gitopsify/sdk v0.1.1 h1:FLpPPwzJThOfsdDjdTeh9ZQtIWN75/pz+J5GR5B09m8=
+github.com/hayone1/gitopsify/sdk v0.1.1/go.mod h1:dSe1H7xE69PNJT6W6AF4EUgSIP22mE/ZDYqs5tHnBoE=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/jackc/pgpassfile v1.0.0 h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=
