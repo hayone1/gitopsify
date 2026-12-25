@@ -20,15 +20,19 @@ func newStatus(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show the sync status of an environment's apps",
-		Long: `Reads the Argo CD Applications, or the Flux Kustomizations and HelmReleases, that
-gitopsify generated for an environment and reports their sync and health. Objects
-the generated repository declares but the cluster doesn't have yet are reported as
-Missing. Doesn't need the source cluster.
+		Long: `Show the sync and health status of the apps that gitopsify generated for an
+environment. The status is read from the Argo CD Applications, or from the Flux
+Kustomizations and HelmReleases. Objects that are in the generated repository
+but not in the cluster are shown as Missing.
 
-Exits with status 1 when something isn't ready (or, with --wait, isn't ready in
-time).`,
+This command does not need access to the source cluster.
+
+The command exits with status 1 if something is not ready, or with --wait, if it
+is not ready before the timeout.`,
 		Example: `  gitopsify status --env uat
-  gitopsify status --env uat --wait --timeout 15m   # in CI, after bootstrap`,
+
+  # Wait for the apps in CI, after bootstrap
+  gitopsify status --env uat --wait --timeout 15m`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkFormat(format); err != nil {
@@ -80,11 +84,11 @@ time).`,
 	}
 	o.addEnv(cmd.Flags())
 	o.addTarget(cmd.Flags())
-	cmd.Flags().StringVarP(&o.output, "output", "o", "", "directory of the generated repository (default from the configuration)")
+	cmd.Flags().StringVarP(&o.output, "output", "o", "", "directory of the generated repository (default: the output directory in the configuration)")
 	cmd.Flags().StringVar(&format, "format", "table", "output format: table, json or yaml")
-	cmd.Flags().BoolVar(&wait, "wait", false, "wait until everything is synced and healthy")
-	cmd.Flags().DurationVar(&timeout, "timeout", 15*time.Minute, "how long --wait waits")
-	cmd.Flags().StringVar(&waitFor, "wait-for", "healthy", "what --wait waits for: healthy, or synced (Argo CD applied everything, health aside)")
+	cmd.Flags().BoolVar(&wait, "wait", false, "wait until all apps are synced and healthy")
+	cmd.Flags().DurationVar(&timeout, "timeout", 15*time.Minute, "maximum time to wait with --wait")
+	cmd.Flags().StringVar(&waitFor, "wait-for", "healthy", "status to wait for with --wait: healthy, or synced (Argo CD applied everything, health is not checked)")
 	complete(cmd.Flags(), "format", "table", "json", "yaml")
 	complete(cmd.Flags(), "wait-for", "healthy", "synced")
 	return cmd

@@ -94,8 +94,13 @@ func TestScanJSON(t *testing.T) {
 func TestGenerateAndRegenerate(t *testing.T) {
 	dump := chdir(t)
 	args := []string{"generate", "--from-file", dump, "--tool", "flux", "--env", "uat", "--repo-url", "https://example.com/gitops.git", "-o", "out"}
-	if code, _, errOut := run(t, args...); code != 0 {
+	code, out, errOut := run(t, args...)
+	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	// There is no ./gitopsify.yaml, so the next steps name the written one.
+	if want := "gitopsify bootstrap -c out/gitopsify.yaml --env uat"; !strings.Contains(out+errOut, want) {
+		t.Errorf("next steps don't contain %q:\n%s%s", want, out, errOut)
 	}
 	for _, f := range []string{"out/gitopsify.yaml", "out/MIGRATION_REPORT.md", "out/clusters/uat/flux-system/gotk-sync.yaml"} {
 		if _, err := os.Stat(f); err != nil {
@@ -116,6 +121,24 @@ func TestGenerateAndRegenerate(t *testing.T) {
 	cfg, err := config.Load("out/gitopsify.yaml")
 	if err != nil || cfg.Output.Tool != config.ToolFlux || cfg.Environments[0].Name != "uat" {
 		t.Errorf("written configuration: %+v, %v", cfg, err)
+	}
+	// The next steps name the configuration that describes the output: the
+	// written one when flags changed the file, otherwise the file.
+	if code, out, errOut := run(t, "generate", "--from-file", dump, "-c", "out/gitopsify.yaml", "-o", "out 2"); code != 0 || !strings.Contains(out+errOut, "bootstrap -c 'out 2/gitopsify.yaml' --env uat") {
+		t.Errorf("next steps with -c and -o: exit %d: %s%s", code, out, errOut)
+	}
+	data, err := os.ReadFile("out/gitopsify.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("gitopsify.yaml", data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, "generate", "--from-file", dump); code != 0 || !strings.Contains(out+errOut, "bootstrap --env uat") {
+		t.Errorf("next steps with ./gitopsify.yaml: exit %d: %s%s", code, out, errOut)
+	}
+	if code, out, errOut := run(t, "generate", "--from-file", dump, "--tool", "argocd"); code != 0 || !strings.Contains(out+errOut, "bootstrap -c gitops/gitopsify.yaml --env uat") {
+		t.Errorf("next steps with ./gitopsify.yaml and --tool: exit %d: %s%s", code, out, errOut)
 	}
 	// Another directory not made by gitopsify is refused without --force.
 	if err := os.MkdirAll("other", 0o755); err != nil {

@@ -10,30 +10,36 @@ you have reviewed.
 gitopsify generate --context prod --env prod=prod --tool argocd --adopt --repo-url ...
 ```
 
-`--adopt`:
+`--adopt` changes the output in these ways:
 
-- turns Argo CD's automated **pruning off**, so nothing the export missed gets
-  deleted (Flux keeps pruning on: it only prunes what it applied itself);
-- applies with server-side apply and `ClientSideApplyMigration=false`, so
-  fields that `kubectl apply` and other tools own aren't removed on the first
-  sync;
-- never prunes or deletes PVCs, PVs, Namespaces and CRDs
-  (`adopt.protectKinds`);
-- puts Flux's Helm drift detection in `warn` mode;
-- skips portability warnings, since the environment doesn't change.
+- Automated pruning in Argo CD is turned off, so that objects missing from the export are
+  not deleted. Pruning stays on for Flux, because Flux only prunes objects that it applied
+  itself.
+- Objects are applied with server-side apply and `ClientSideApplyMigration=false`, so that
+  the first sync does not remove fields that are owned by `kubectl apply` and other tools.
+- PVCs, PVs, Namespaces and CRDs are never pruned or deleted. You can change this list in
+  `adopt.protectKinds`.
+- Helm drift detection in Flux is set to `warn`.
+- Portability warnings are skipped, because the environment does not change.
 
 ## 2. Review the diff
 
+`generate` saves the options you used in `gitops/gitopsify.yaml`. Pass this file to the
+commands that follow. The only connection settings in it are contexts, so pass flags such
+as `--kubeconfig` again:
+
 ```sh
-gitopsify diff --env prod
+gitopsify diff -c gitops/gitopsify.yaml --env prod
 ```
 
-`diff` server-side dry-runs every generated object against the cluster, as a
-new field manager, exactly like the first sync will. Check every
-`~` line. The most common cause is Helm drift, where someone changed an object of a
-chart by hand and the sync would reset it. To keep the change, add it to the values.
-Repeat until the diff only shows changes you expect. In CI,
-`--exit-code` fails when anything would change.
+`diff` does a server-side dry-run of every generated object against the cluster. It uses
+a new field manager, in the same way as the first sync.
+
+Check every `~` line. The most common cause is Helm drift, where someone changed an object
+of a chart by hand and the sync would reset it. To keep the change, add it to the values.
+
+Repeat this until the diff only shows changes that you expect. In CI, use `--exit-code`
+to fail if anything would change.
 
 ## 3. Remove old Helm records
 
@@ -42,37 +48,44 @@ later runs `helm upgrade`, it would conflict with Argo CD. To prevent this, back
 and delete the records:
 
 ```sh
-gitopsify adopt --env prod --dry-run
-gitopsify adopt --env prod --helm-records backup-delete   # backs up to .gitopsify-backup/ first
+gitopsify adopt -c gitops/gitopsify.yaml --env prod --dry-run
+# backs up to .gitopsify-backup/ first
+gitopsify adopt -c gitops/gitopsify.yaml --env prod --helm-records backup-delete
 ```
 
-With Flux, HelmReleases keep using the records; `adopt` leaves them alone.
+Flux HelmReleases continue to use the records, so `adopt` does not change them.
 
 ## 4. Bootstrap and verify
 
-Note the pod UIDs, bootstrap, and compare:
+Save the pod UIDs, run `bootstrap`, and compare the UIDs afterwards:
 
 ```sh
 kubectl get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid --no-headers | sort > before.txt
-gitopsify bootstrap --env prod --wait
+gitopsify bootstrap -c gitops/gitopsify.yaml --env prod --wait
 kubectl get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid --no-headers | sort > after.txt
 diff before.txt after.txt
 ```
 
-Only the workloads you agreed to change (such as a drifted Helm release rolling
-back) should differ. gitopsify's own tests check exactly this, on kind and on
-k3s. Don't judge by Deployment `generation`: Kubernetes 1.37 bumps it when Argo
-CD adds its tracking annotation, without rolling anything out.
+Only the workloads that you agreed to change should be different, for example a Helm
+release with drift that was reset. The gitopsify tests do the same comparison on kind and
+k3s.
 
-## 5. Later: turn pruning on
+Do not use the `generation` of Deployments for this check. In Kubernetes 1.37 it increases
+when Argo CD adds its tracking annotation, even though nothing is rolled out.
 
-After the apps have synced cleanly for a while, remove `--adopt` (or set
-`output.argocd.prune: true`), regenerate, review the diff and push. From then
-on, deleting a file from Git deletes the object.
+## 5. Turn on pruning
+
+When the apps have synced without problems for a while, remove `--adopt` (or
+`adopt.enabled: true` in `gitopsify.yaml`) and generate the repository again. Argo CD
+pruning is then on by default (`output.argocd.prune`). Review the diff and push.
+
+From then on, deleting a file from Git deletes the object from the cluster.
 
 ## Rolling back
 
-No workloads were deleted, so you only need to stop the GitOps tool
-(`argocd app set <app> --sync-policy none`, or `flux suspend kustomization
---all`) and, if Helm should manage a release again, restore its records from
+The takeover does not delete any workloads, so you only need to stop the GitOps tool. For
+Argo CD, run `argocd app set <app> --sync-policy none`. For Flux, run
+`flux suspend kustomization --all`.
+
+To manage a release with Helm again, restore its records from
 `.gitopsify-backup/helm-records` with `kubectl apply -f`.

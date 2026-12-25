@@ -102,13 +102,14 @@ gitopsify generate --tool argocd --env uat=uat-cluster \
   --repo-url https://github.com/acme/platform-gitops.git
 ```
 
-The files are written to `gitops/`. Read `gitops/MIGRATION_REPORT.md`, push the
-repository, and then roll it out to the new cluster:
+The files are written to `gitops/`, together with a `gitopsify.yaml` that holds the
+options you used. Read `gitops/MIGRATION_REPORT.md`, push the repository, and then roll
+it out to the new cluster:
 
 ```sh
-gitopsify check --env uat               # check the target cluster
-gitopsify diff --env uat                # show what the first sync will change
-gitopsify bootstrap --env uat --wait    # install Argo CD and wait for the apps
+gitopsify check -c gitops/gitopsify.yaml               # check the target cluster
+gitopsify diff -c gitops/gitopsify.yaml                # show what the first sync will change
+gitopsify bootstrap -c gitops/gitopsify.yaml --wait    # install Argo CD and wait for the apps
 ```
 
 The [getting started guide](docs/getting-started.md) goes through a full

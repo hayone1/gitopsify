@@ -24,14 +24,16 @@ func newInit(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Create a gitopsify.yaml",
-		Long: `Writes gitopsify.yaml. On a terminal it asks for the source cluster, the
-namespaces, the GitOps tool and pattern, the environments and the Secret
-strategy; otherwise (or with --no-input) it uses the flags. Every other command
-reads gitopsify.yaml from the current directory.
+		Long: `Create a gitopsify.yaml file, which other commands read from the current
+directory.
 
-The file is a Kubernetes-style resource (apiVersion, kind, metadata, spec).
---file picks the syntax by extension: .json for JSON, .hcl for HCL, YAML
-otherwise.`,
+When run in a terminal, the command prompts for the source cluster, the
+namespaces, the GitOps tool and pattern, the environments and the Secret
+strategy. Otherwise, or with --no-input, it uses the values of the flags.
+
+The file is a Kubernetes-style resource with apiVersion, kind, metadata and
+spec. The extension of --file sets the format: .json for JSON, .hcl for HCL, and
+YAML for anything else.`,
 		Example: "  gitopsify init\n  gitopsify init --no-input --context test --tool flux --env uat=uat --repo-url git@github.com:acme/gitops.git",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

@@ -193,7 +193,7 @@ that imports the existing resources:
 	root.AddGroup(
 		&cobra.Group{ID: "migrate", Title: "Migration:"},
 		&cobra.Group{ID: "target", Title: "Target cluster:"},
-		&cobra.Group{ID: "providers", Title: "Tools to Terraform and Crossplane:"},
+		&cobra.Group{ID: "providers", Title: "Other tools (Terraform and Crossplane):"},
 		&cobra.Group{ID: "web", Title: "Web UI and server:"},
 	)
 	for _, c := range []*cobra.Command{newInit(o), newScan(o), newGenerate(o), newMigrate(o)} {

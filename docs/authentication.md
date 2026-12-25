@@ -1,17 +1,24 @@
 # Cluster access
 
-gitopsify talks to two kinds of clusters: the **source** it reads from, and the
-**environments** (targets) that `check`, `diff`, `adopt`, `status` and
-`bootstrap` act on. Both connect the way kubectl does, so if this works:
+gitopsify connects to two kinds of clusters:
+
+- The source cluster, which it exports from.
+- The environments, or target clusters, which `check`, `diff`, `adopt`, `status` and
+  `bootstrap` work with.
+
+It connects to both in the same way as kubectl. It uses the same `KUBECONFIG` or
+`~/.kube/config`, the same contexts and the same credential plugins. If this command
+works:
 
 ```sh
 kubectl --context test get namespaces
 ```
 
-then `gitopsify --context test ...` works too: the same `KUBECONFIG` or
-`~/.kube/config`, the same contexts, the same credential plugins. When it
-doesn't, run `gitopsify doctor`: it shows which server it reached, how it
-authenticated, who the server thinks you are, and what you're allowed to do.
+then `gitopsify --context test ...` works too.
+
+If you have problems connecting, run `gitopsify doctor`. It shows which server it
+reached, how it authenticated, which user the server identified you as and what you are
+allowed to do.
 
 ## Choosing clusters
 
@@ -21,11 +28,11 @@ gitopsify check --env uat=uat-context               # an environment, by context
 gitopsify check --env uat --target-kubeconfig ~/.kube/uat.yaml
 ```
 
-Contexts from several kubeconfig files can be combined like in `KUBECONFIG`:
+You can combine several kubeconfig files in the same way as in `KUBECONFIG`, for example
 `--kubeconfig ~/.kube/test.yaml:~/.kube/uat.yaml`.
 
-In `gitopsify.yaml`, `source` and each environment's `cluster` take the same
-settings, so you don't repeat flags:
+You can also set the clusters in `gitopsify.yaml`, so that you do not have to repeat the
+flags. `source` and the `cluster` of each environment take the same settings:
 
 ```yaml
 spec:
@@ -38,10 +45,10 @@ spec:
         context: uat-admin
 ```
 
-## All the options
+## Connection options
 
-The source takes kubectl's flags. The environment a command acts on takes the
-same flags with a `target-` prefix.
+The flags for the source cluster are the same as in kubectl. The flags for the target
+cluster have a `target-` prefix.
 
 | Source flag | Target flag | `gitopsify.yaml` | |
 |---|---|---|---|
@@ -59,32 +66,37 @@ same flags with a `target-` prefix.
 | `--in-cluster` | `--target-in-cluster` | `inCluster` | The ServiceAccount of the pod gitopsify runs in |
 | `--request-timeout` | `--target-request-timeout` | `timeout` | For example `30s` |
 
-**Tokens never go into `gitopsify.yaml`.** `generate` copies that file into the
-repository, so a `token:` field is rejected; use `tokenFile`, the flag or the
-environment variable. Paths may start with `~/`.
+> **Warning:** Do not put tokens in `gitopsify.yaml`. `generate` copies the file into the
+> repository, so a `token:` field is rejected. Use `tokenFile`, the flag or the
+> environment variable instead.
 
-## Your platform
+Paths can start with `~/`.
 
-| Platform | Get a kubeconfig | What runs behind it |
+## Kubernetes platforms
+
+| Platform | Get a kubeconfig | Credentials |
 |---|---|---|
-| Amazon EKS | `aws eks update-kubeconfig --name prod --region eu-west-1` | `aws eks get-token`; log in with `aws sso login` when it expires |
+| Amazon EKS | `aws eks update-kubeconfig --name prod --region eu-west-1` | `aws eks get-token`. Log in with `aws sso login` when it expires |
 | Google GKE | `gcloud container clusters get-credentials prod --region europe-west1` | `gke-gcloud-auth-plugin` (`gcloud components install gke-gcloud-auth-plugin`) |
-| Azure AKS | `az aks get-credentials -g rg -n prod`, then `kubelogin convert-kubeconfig -l azurecli` | `kubelogin`; `-l spn` or `-l workloadidentity` in CI |
-| OpenShift | `oc login https://api.prod.example.com:6443` | a token that expires; log in again |
-| Rancher | download the kubeconfig from the cluster page | a Rancher token |
-| k3s, RKE2 | copy `/etc/rancher/k3s/k3s.yaml` and replace `127.0.0.1` with the server's address | client certificate |
-| kind, k3d, minikube | created by the tool | client certificate |
-| Talos | `talosctl kubeconfig --nodes 10.0.0.2` | client certificate |
+| Azure AKS | `az aks get-credentials -g rg -n prod`, then `kubelogin convert-kubeconfig -l azurecli` | `kubelogin`. Use `-l spn` or `-l workloadidentity` in CI |
+| OpenShift | `oc login https://api.prod.example.com:6443` | A token that expires. Log in again when it does |
+| Rancher | Download the kubeconfig from the cluster page | A Rancher token |
+| k3s, RKE2 | Copy `/etc/rancher/k3s/k3s.yaml` and replace `127.0.0.1` with the server's address | Client certificate |
+| kind, k3d, minikube | Created by the tool | Client certificate |
+| Talos | `talosctl kubeconfig --nodes 10.0.0.2` | Client certificate |
 | DigitalOcean | `doctl kubernetes cluster kubeconfig save prod` | `doctl` |
 | Teleport | `tsh kube login prod` | `tsh` |
-| OIDC (Dex, Keycloak, Okta, Entra ID) | `kubectl oidc-login setup` | `kubectl oidc-login get-token`; older kubeconfigs with `auth-provider: oidc` work too |
+| OIDC (Dex, Keycloak, Okta, Entra ID) | `kubectl oidc-login setup` | `kubectl oidc-login get-token`. Older kubeconfigs with `auth-provider: oidc` work too |
 
-Logins that need you at the keyboard (SSO, device codes) can prompt in the
-terminal. With `--no-input` they fail instead of hanging, so log in first.
+Interactive logins, such as SSO and device codes, can prompt you in the terminal. With
+`--no-input` they fail instead of waiting for input, so log in before you run gitopsify.
 
 ## Least privilege
 
-**Source**: reading is enough. A ServiceAccount that may read everything:
+### Source cluster
+
+gitopsify only needs to read the source cluster. The following commands create a
+ServiceAccount that can read all resources, and use its token:
 
 ```sh
 kubectl --context test create serviceaccount gitopsify-reader -n kube-system
@@ -96,28 +108,34 @@ kubectl --context test -n kube-system create token gitopsify-reader --duration=8
 gitopsify scan --server https://test.example.com:6443 --token-file reader.token --certificate-authority ca.pem
 ```
 
-With less (Kubernetes' `view` role, for example, can't read Secrets or RBAC),
-gitopsify migrates what it may read and lists the kinds it couldn't as
-warnings, so nothing is left out silently. Delete the binding afterwards.
+Delete the binding when you are done.
 
-**Targets**: `check` and `diff` need read access and server-side dry-run.
-`bootstrap` needs cluster-admin once, to install Argo CD or Flux. Afterwards
-the GitOps tool works with its own ServiceAccount.
+You can also use an account with fewer permissions. For example, the `view` role in
+Kubernetes cannot read Secrets or RBAC. gitopsify then exports what the account can read,
+and shows a warning for each kind that it could not read.
 
-## In CI
+### Target clusters
 
-- Prefer short-lived credentials: federate the CI's OIDC identity to your cloud
-  and use the platform's kubeconfig command.
-- Otherwise, keep a ServiceAccount token in a CI secret and pass it through
-  `GITOPSIFY_TOKEN` / `GITOPSIFY_TARGET_TOKEN`, not on the command line where
-  process listings show it.
-- In a Kubernetes Job, use `--in-cluster` (and `--target-in-cluster` when the
-  target is the same cluster). Inside a pod without a kubeconfig, gitopsify
-  uses the pod's ServiceAccount automatically.
-- Flags win over these variables, which win over `gitopsify.yaml`; a flag
-  also replaces the setting it can't be combined with (`--token` replaces a
-  configured `tokenFile`, `--in-cluster` a `context`).
+`check` and `diff` need read access and permission to do server-side dry-runs.
+`bootstrap` needs cluster-admin once, to install Argo CD or Flux. After that, the GitOps
+tool uses its own ServiceAccount.
+
+## Running in CI
+
 - Always pass `--no-input`.
+- Use short-lived credentials if you can. Federate the OIDC identity of your CI system to
+  your cloud provider, and use the platform's command to get a kubeconfig.
+- Otherwise, store a ServiceAccount token as a CI secret and pass it with
+  `GITOPSIFY_TOKEN` or `GITOPSIFY_TARGET_TOKEN`. Do not pass it on the command line,
+  where it is visible in process listings.
+- In a Kubernetes Job, use `--in-cluster`, and `--target-in-cluster` if the target is the
+  same cluster. In a pod without a kubeconfig, gitopsify uses the ServiceAccount of the
+  pod automatically.
+
+Flags take precedence over these environment variables, and the variables take precedence
+over `gitopsify.yaml`. A flag also replaces a configured setting that it cannot be
+combined with. For example, `--token` replaces `tokenFile`, and `--in-cluster` replaces
+`context`.
 
 ```yaml
 # GitHub Actions: report drift every night
@@ -127,9 +145,9 @@ the GitOps tool works with its own ServiceAccount.
     GITOPSIFY_TARGET_TOKEN: ${{ secrets.PROD_CLUSTER_TOKEN }}
 ```
 
-## When it doesn't connect
+## Connection errors
 
-gitopsify adds what to do to the error. The common ones:
+gitopsify adds a hint to most connection errors. These are the common ones:
 
 | Message | What to do |
 |---|---|
@@ -137,9 +155,9 @@ gitopsify adds what to do to the error. The common ones:
 | `context "x" does not exist (contexts in the kubeconfig: ...)` | Use one of the listed contexts |
 | `gets credentials by running "gke-gcloud-auth-plugin" ...` | Install the plugin named in the message |
 | `The credential plugin "aws" failed: ...` | Log in again as the message says |
-| `The API server rejected the credentials` | The token or certificate expired or is wrong |
-| `certificate isn't trusted` | `--certificate-authority`; `--insecure-skip-tls-verify` only for test clusters |
-| `doesn't name the address used to reach it` | `--tls-server-name` with a name in the certificate |
-| `Can't reach https://...` | VPN, firewall, private endpoint, or `--proxy-url` |
-| `The gcp auth plugin has been removed` | Regenerate the kubeconfig (the old built-in GKE and AKS logins are gone from Kubernetes) |
-| scan warns `not allowed to list secrets` | Missing permissions; those objects weren't migrated |
+| `The API server rejected the credentials` | The token or certificate is wrong or has expired. Get a new one |
+| `certificate isn't trusted` | Pass `--certificate-authority`. Use `--insecure-skip-tls-verify` only for test clusters |
+| `doesn't name the address used to reach it` | Pass `--tls-server-name` with a name in the certificate |
+| `Can't reach https://...` | Check your VPN, firewall and private endpoint, or use `--proxy-url` |
+| `The gcp auth plugin has been removed` | Generate the kubeconfig again. The old built-in GKE and AKS logins were removed from Kubernetes |
+| scan warns `not allowed to list secrets` | The account has no permission to read them, so those objects were not exported |

@@ -3,11 +3,16 @@
 Examples for common setups. You can combine them, and set the same options in
 `gitopsify.yaml` instead of flags. See [Configuration](configuration.md).
 
-- [Looking around](#looking-around)
+`check`, `diff`, `adopt`, `bootstrap` and `status` read `gitopsify.yaml` from the current
+directory. If you ran `generate` with flags only, add `-c gitops/gitopsify.yaml` to these
+commands. `generate` saves the options you used in that file, except for connection
+settings other than contexts. Pass flags such as `--kubeconfig` again.
+
+- [Scanning a cluster](#scanning-a-cluster)
 - [Choosing what to migrate](#choosing-what-to-migrate)
 - [Argo CD](#argo-cd)
 - [Flux](#flux)
-- [Plain Kustomize, no GitOps tool](#plain-kustomize-no-gitops-tool)
+- [Plain Kustomize](#plain-kustomize)
 - [Environments and transforms](#environments-and-transforms)
 - [Helm releases](#helm-releases)
 - [Secrets](#secrets)
@@ -20,14 +25,14 @@ Examples for common setups. You can combine them, and set the same options in
 - [AI agents](#ai-agents)
 - [Complete gitopsify.yaml files](#complete-gitopsifyyaml-files)
 
-## Looking around
+## Scanning a cluster
 
 ![scan](images/scan.gif)
 
 ```sh
-gitopsify doctor                                   # can I reach everything?
+gitopsify doctor                                   # check tools, access and permissions
 gitopsify scan                                     # what would be migrated, from the current context
-gitopsify scan --context test --show-excluded      # and every object left out, with the reason
+gitopsify scan --context test --show-excluded      # also list excluded objects, with the reason
 gitopsify scan --show-objects                      # the objects of each app
 gitopsify scan --format yaml > inventory.yaml      # for a closer look or a script
 gitopsify scan --format json | jq '.apps[] | {name, wave, objects: (.objects | length)}'
@@ -35,13 +40,13 @@ gitopsify scan --format json | jq '.excludedByRule'   # how many objects each ru
 gitopsify rules                                    # what each exclusion rule does
 ```
 
-Without access to the cluster, from a dump someone sent you:
+If you do not have access to the cluster, you can use a dump that someone sent you:
 
 ```sh
 kubectl get "$(kubectl api-resources --verbs=list -o name | paste -sd, -)" -A -o yaml > dump.yaml
 gitopsify scan --from-file dump.yaml
 gitopsify generate --from-file dump.yaml --tool argocd --repo-url https://github.com/acme/gitops.git
-cat a.yaml b.yaml | gitopsify scan --from-file -    # from stdin
+cat a.yaml b.yaml | gitopsify scan --from-file -    # read from stdin
 gitopsify scan --from-file ./exports/               # every .yaml/.json in a directory
 ```
 
@@ -57,7 +62,7 @@ gitopsify generate -r deployment/shop/web -r statefulset/shop/db
 gitopsify generate -r helm/monitoring/kube-prometheus-stack   # one Helm release
 gitopsify generate -r ingress.networking.k8s.io/shop/web      # kinds with groups
 gitopsify generate -l app.kubernetes.io/part-of=shop    # by label, plus what it needs
-gitopsify generate -r deployment/shop/web --no-deps     # exactly that, nothing else
+gitopsify generate -r deployment/shop/web --no-deps     # without its dependencies
 gitopsify generate --kind Deployment,Service,ConfigMap  # only some kinds
 gitopsify generate --exclude-kind CronJob,Job
 gitopsify generate -n shop --cluster-scoped all         # also every cluster-wide object
@@ -68,7 +73,7 @@ gitopsify generate -i                                   # pick apps from a list
 
 ![pick apps interactively](images/interactive.gif)
 
-Rules of your own, first match wins:
+You can add your own rules in `gitopsify.yaml`. The first rule that matches is used:
 
 ```yaml
 spec:
@@ -79,12 +84,15 @@ spec:
     disableDefaultRules: [default-storageclass]   # migrate the default StorageClass too
 ```
 
-Grouping objects into apps differently:
+By default, objects are grouped into one app per namespace and one per Helm release. To
+group them differently:
 
 ```sh
 gitopsify generate --group-by label --group-label app.kubernetes.io/part-of
 gitopsify generate --group-by single                    # everything in one app
 ```
+
+You can also assign objects to an app of your own:
 
 ```yaml
 spec:
@@ -116,7 +124,7 @@ gitopsify generate --tool argocd --repo-url git@github.com:acme/platform.git \
   --repo-path clusters/uat --revision gitops -o ../platform/clusters/uat
 ```
 
-Install Argo CD and let it sync, then follow along:
+Install Argo CD, sync the apps and check their status:
 
 ```sh
 gitopsify bootstrap --env uat --git-token "$GITHUB_TOKEN" --wait
@@ -126,7 +134,8 @@ gitopsify status --env uat
 gitopsify status --env uat --format json | jq '.[] | select(.ready | not)'
 ```
 
-A central Argo CD that deploys to registered clusters:
+If you have a central Argo CD that deploys to registered clusters, set the name of the
+cluster:
 
 ```yaml
 spec:
@@ -147,10 +156,13 @@ gitopsify bootstrap --env uat --git-username git --git-token "$TOKEN" --wait    
 gitopsify status --env uat --wait --timeout 20m
 ```
 
-`git@github.com:acme/gitops.git` works too: gitopsify writes it as an
-`ssh://` URL, which Flux requires.
+You can also use a URL like `git@github.com:acme/gitops.git`. Flux requires `ssh://`
+URLs, so gitopsify converts it to one.
 
-## Plain Kustomize, no GitOps tool
+## Plain Kustomize
+
+The default is `--tool none`, which generates Kustomize apps and an apply script for each
+environment.
 
 ```sh
 gitopsify generate                                  # --tool none is the default
@@ -163,6 +175,8 @@ kustomize build --enable-helm gitops/apps/podinfo/envs/uat   # a Helm app, rende
 
 ## Environments and transforms
 
+Transforms that you pass as flags apply to every environment:
+
 ```sh
 gitopsify generate --tool argocd --repo-url ... \
   --env uat=uat --env prod=prod \
@@ -173,7 +187,7 @@ gitopsify generate --tool argocd --repo-url ... \
   --namespace-map shop-test=shop
 ```
 
-Per environment, in `gitopsify.yaml`:
+To set transforms for each environment, use `gitopsify.yaml`:
 
 ```yaml
 spec:
@@ -199,7 +213,7 @@ spec:
             - {op: add, path: /metadata/annotations/nginx.ingress.kubernetes.io~1proxy-body-size, value: 50m}
 ```
 
-One repository per environment:
+To use one repository per environment:
 
 ```yaml
 spec:
@@ -218,7 +232,7 @@ gitopsify scan --format json | jq '.helmReleases[] | {release, chart, version, m
 gitopsify generate --helm-repo ingress-nginx=https://kubernetes.github.io/ingress-nginx
 gitopsify generate --helm-repo redis=oci://registry-1.docker.io/bitnamicharts
 gitopsify generate --artifacthub                    # look up unknown charts on artifacthub.io
-gitopsify generate --helm-mode manifests            # no Helm in Git, rendered objects only
+gitopsify generate --helm-mode manifests            # rendered objects without Helm
 gitopsify generate --helm-mode vendor               # charts copied into the repository
 ```
 
@@ -244,8 +258,9 @@ gitopsify generate --secrets sealed-secrets --env uat=uat                 # seal
 gitopsify generate --secrets sealed-secrets --sealed-secrets-cert uat.pem # with a fetched certificate
 
 age-keygen -o age.key
-gitopsify generate --tool flux --secrets sops --sops-age "$(age-keygen -y age.key)"
-gitopsify bootstrap --env uat --sops-age-key age.key
+gitopsify generate --tool flux --env uat=uat --repo-url https://github.com/acme/gitops.git \
+  --secrets sops --sops-age "$(age-keygen -y age.key)" --push
+gitopsify bootstrap -c gitops/gitopsify.yaml --env uat --sops-age-key age.key
 
 gitopsify generate --secrets external-secrets --eso-store vault --eso-store-kind ClusterSecretStore
 ```
@@ -277,7 +292,7 @@ gitopsify check --env prod --target-kubeconfig ~/.kube/prod.yaml --target-contex
 gitopsify diff --env prod --target-server https://prod:6443 --target-token-file prod.token
 ```
 
-Per platform:
+Examples for different platforms:
 
 ```sh
 aws eks update-kubeconfig --name test --region eu-west-1 && gitopsify scan --context arn:aws:eks:eu-west-1:111111111111:cluster/test
@@ -297,18 +312,18 @@ glab repo create acme/gitops --private && gitopsify generate --repo-url git@gitl
 az repos create --name gitops && gitopsify generate --repo-url https://dev.azure.com/acme/Platform/_git/gitops --push
 ```
 
-Creating deploy keys, tokens and protected branches on each host is covered by
-the `gitopsify-git-remote` [agent skill](ai-agents.md).
+The `gitopsify-git-remote` [agent skill](ai-agents.md) explains how to create deploy keys,
+tokens and protected branches on each Git host.
 
 ## Taking over a running cluster
 
 ```sh
 gitopsify generate --tool argocd --adopt --env prod=prod --repo-url ... --push
-gitopsify diff --env prod                         # should show only what you expect
-gitopsify diff --env prod --format json | jq -r '.[] | select(.action == "update") | .diff'
-gitopsify adopt --env prod --dry-run
-gitopsify adopt --env prod --helm-records backup-delete
-gitopsify bootstrap --env prod --wait
+gitopsify diff -c gitops/gitopsify.yaml --env prod    # should show only what you expect
+gitopsify diff -c gitops/gitopsify.yaml --env prod --format json | jq -r '.[] | select(.action == "update") | .diff'
+gitopsify adopt -c gitops/gitopsify.yaml --env prod --dry-run
+gitopsify adopt -c gitops/gitopsify.yaml --env prod --helm-records backup-delete
+gitopsify bootstrap -c gitops/gitopsify.yaml --env prod --wait
 ```
 
 ## Ordering
@@ -327,10 +342,10 @@ gitopsify doctor --no-input --format json | jq '.[] | select(.status != "ok")'
 gitopsify diff --no-input --env prod --exit-code    # exit 2 when the cluster drifted from Git
 gitopsify migrate --no-input --yes --context test --env uat=uat --tool argocd \
   --repo-url https://github.com/acme/gitops.git --push --git-token "$TOKEN" --wait
-gitopsify status --no-input --env uat --wait --timeout 15m
+gitopsify status --no-input -c gitops/gitopsify.yaml --env uat --wait --timeout 15m
 ```
 
-A nightly drift report with GitHub Actions:
+To report drift every night with GitHub Actions:
 
 ```yaml
 on:
@@ -355,9 +370,9 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro -v "$P
 docker run --rm -v "$PWD:/work" hayone/gitopsify scan --from-file dump.yaml
 ```
 
-The image includes `git`, `ssh`, `helm` and `kubectl`. Credential plugins
-(`aws`, `gke-gcloud-auth-plugin`, `kubelogin`) aren't in it: use a token or a
-kubeconfig with embedded credentials, or build on top of the image.
+The image includes `git`, `ssh`, `helm` and `kubectl`. It does not include credential
+plugins (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`). Use a token or a kubeconfig with
+embedded credentials, or build your own image on top of this one.
 
 ## AI agents
 
@@ -367,13 +382,13 @@ gitopsify skills install --agent claude --project # share them with your team th
 gitopsify skills show gitopsify-git-remote
 ```
 
-Then, in your agent:
+Then tell your agent what you want to do, for example:
 
 > Move the shop namespace from the test cluster to uat with Flux. Our code is on GitLab in the platform group.
 
 ## Complete gitopsify.yaml files
 
-Whole-cluster rebuild with Argo CD and Sealed Secrets:
+Rebuild a whole cluster with Argo CD and Sealed Secrets:
 
 ```yaml
 apiVersion: gitopsify.io/v1alpha1
@@ -394,7 +409,7 @@ spec:
       cluster: {context: prod-new}
 ```
 
-Two environments with Flux, SOPS and different sizes:
+Generate two environments of different sizes with Flux and SOPS:
 
 ```yaml
 apiVersion: gitopsify.io/v1alpha1
@@ -423,7 +438,7 @@ spec:
         - {type: set, target: {kinds: [Deployment]}, path: spec.replicas, value: 3}
 ```
 
-One app as plain Kustomize, for a team that deploys with its own pipeline:
+Export one app as plain Kustomize, for a team that deploys with its own pipeline:
 
 ```yaml
 apiVersion: gitopsify.io/v1alpha1
@@ -437,7 +452,7 @@ spec:
   output: {dir: web-manifests}
 ```
 
-Takeover of the same cluster by Argo CD:
+Manage the cluster that you exported from with Argo CD:
 
 ```yaml
 apiVersion: gitopsify.io/v1alpha1

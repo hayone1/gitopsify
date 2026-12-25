@@ -1,6 +1,6 @@
 # gitopsify.yaml recipes
 
-Every field is optional; flags override the file. The full reference is
+Every field is optional. Flags override the values in the file. The full reference is
 `docs/configuration.md` in the gitopsify repository.
 
 ## Scope
@@ -38,8 +38,9 @@ spec:
 
 ## Environment differences
 
-Global `transforms` change every environment (the base); environment
-transforms become Kustomize patches or Helm values overlays.
+Global `transforms` apply to the base, so they change every environment. The
+transforms of an environment are written as Kustomize patches or Helm values
+overlays.
 
 ```yaml
 spec:
@@ -64,10 +65,11 @@ spec:
         - {type: remove, target: {kinds: [Service], names: [lb]}, path: spec.loadBalancerIP}
 ```
 
-Transform types: `replace`, `image`, `storageClass`, `ingressClass`,
-`namespace`, `set`, `remove`, `jsonPatch`, `labels`, `annotations`. Paths:
-`spec.template.spec.containers[name=web].image`, `metadata.annotations["a/b"]`,
-`values.<path>` for Helm values.
+The transform types are `replace`, `image`, `storageClass`, `ingressClass`,
+`namespace`, `set`, `remove`, `jsonPatch`, `labels` and `annotations`.
+
+Paths look like `spec.template.spec.containers[name=web].image` or
+`metadata.annotations["a/b"]`. Use `values.<path>` for Helm values.
 
 ## Grouping and ordering
 
@@ -100,9 +102,9 @@ spec:
 ## Cluster access
 
 `source` and each `environments[].cluster` accept the same connection
-settings. Tokens never go in this file (it is copied into the repository);
-use `tokenFile`, `--token`/`--target-token` or `$GITOPSIFY_TOKEN` /
-`$GITOPSIFY_TARGET_TOKEN`.
+settings. Never put tokens in this file, because it is copied into the repository. Use
+`tokenFile`, the `--token` and `--target-token` flags, or the `$GITOPSIFY_TOKEN` and
+`$GITOPSIFY_TARGET_TOKEN` environment variables.
 
 ```yaml
 spec:

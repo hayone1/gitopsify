@@ -23,7 +23,10 @@ func newScan(o *options) *cobra.Command {
 		Use:     "scan",
 		Aliases: []string{"discover"},
 		Short:   "List what will be migrated from the source cluster and what is skipped",
-		Example: `  gitopsify scan
+		Example: `  # List what will be migrated from the source in gitopsify.yaml, or from the
+  # current context if it sets none
+  gitopsify scan
+
   gitopsify scan -n shop -n payments --show-objects
   gitopsify scan -r deployment/shop/web            # one Deployment and what it needs
   gitopsify scan --show-excluded --format yaml`,
@@ -53,8 +56,8 @@ func newScan(o *options) *cobra.Command {
 		},
 	}
 	o.addScope(cmd.Flags())
-	cmd.Flags().BoolVar(&showExcluded, "show-excluded", false, "list every excluded object and why")
-	cmd.Flags().BoolVar(&showObjects, "show-objects", false, "list the objects of every app")
+	cmd.Flags().BoolVar(&showExcluded, "show-excluded", false, "list all excluded objects and the reason")
+	cmd.Flags().BoolVar(&showObjects, "show-objects", false, "list the objects of each app")
 	cmd.Flags().StringVar(&format, "format", "table", "output format: table, json or yaml")
 	complete(cmd.Flags(), "format", "table", "json", "yaml")
 	return cmd

@@ -6,20 +6,25 @@ to choose one. The manifests under `apps/` are the same for all of them.
 ## Plain Kustomize (`--tool none`)
 
 Use this if you have another deployment tool, or want to apply the manifests yourself.
-Each app is a
-Kustomization (`apps/<app>/envs/<env>`), Helm apps carry their values and a
-`helmCharts:` entry, and `apply-<env>.sh` applies everything in order:
+
+Each app is a Kustomization in `apps/<app>/envs/<env>`. Helm apps contain their values
+and a `helmCharts:` entry. The `apply-<env>.sh` script applies all apps in order:
 
 ```sh
 ./gitops/apply-uat.sh --context uat --dry-run   # server-side dry run first
 ./gitops/apply-uat.sh --context uat
 ```
 
-The script server-side applies manifests with `kubectl`, installs Helm apps
-with `helm upgrade --install` (Helm 3 or 4), waits for CRDs and for operators
-and webhooks to be available before the apps that need them, and passes
-`--context`/`--kubeconfig` to both tools. A dry run on an empty cluster reports
-the waves that need earlier ones and carries on.
+The script:
+
+- Applies manifests with `kubectl` and server-side apply.
+- Installs Helm apps with `helm upgrade --install` (Helm 3 or 4).
+- Waits for CRDs, operators and webhooks to be available before it applies the apps that
+  need them.
+- Passes `--context` and `--kubeconfig` to both tools.
+
+If you do a dry run on an empty cluster, some waves fail because they need objects from
+earlier waves. The script reports these and continues.
 
 ## Argo CD (`--tool argocd`)
 
@@ -29,7 +34,7 @@ argocd/<env>/root.yaml   the one Application you apply
 argocd/<env>/apps/       what root.yaml syncs: an AppProject and the apps
 ```
 
-Three patterns (`--pattern`):
+Use `--pattern` to choose how the Applications are generated:
 
 | Pattern | Generates | Good for |
 |---|---|---|
@@ -37,16 +42,18 @@ Three patterns (`--pattern`):
 | `applicationset` | One ApplicationSet per environment over `argocd/<env>/config/*.json`, ordered with progressive syncs | Many similar apps, central control |
 | `single` | One Application over every app | Small clusters |
 
-With `single`, Helm apps are rendered by kustomize's Helm support, which
-doesn't give objects a namespace when the chart's templates leave it out (the
-Application has no destination namespace either): such charts need
-`app-of-apps`, or `helm.mode: manifests` for them.
+With `single`, Helm apps are rendered by the Helm support in Kustomize. If the templates
+of a chart do not set a namespace, the rendered objects have no namespace, and the
+Application has no destination namespace either. For such charts, use `app-of-apps`, or
+set `helm.mode: manifests` for them.
 
-Helm apps are multi-source Applications: the chart from its repository, values
-from Git. Applications are named `<env>-<app>` so one Argo CD can serve several
-environments; the AppProject is `gitopsify-<env>` unless you set `--project`.
-Sync uses server-side apply, automated sync with self-heal, retries with
-backoff, and `CreateNamespace` only where the Namespace isn't migrated.
+Helm apps are multi-source Applications that take the chart from its repository and the
+values from Git. Applications are named `<env>-<app>`, so that one Argo CD can manage
+several environments. The AppProject is called `gitopsify-<env>` unless you set
+`--project`.
+
+Applications use server-side apply, automated sync with self-heal, and retries with
+backoff. `CreateNamespace` is only set if the Namespace is not exported.
 
 The generated Argo CD install changes two default settings:
 
@@ -63,25 +70,40 @@ clusters/<env>/apps/          one Kustomization per app, with dependsOn
 apps/<app>/base/              for Helm apps: HelmRelease, HelmRepository/OCIRepository, values
 ```
 
-Ordering becomes `dependsOn` (an app depends on its inferred dependencies and
-on the apps of the previous wave) with `wait: true` on apps others depend on.
-Helm values are stored in ConfigMaps generated from `values.yaml`, plus an
-optional per-environment overlay.
+The order of the apps is written as `dependsOn`. An app depends on its inferred
+dependencies and on the apps of the previous wave. Apps that others depend on have
+`wait: true`.
+
+Helm values are stored in ConfigMaps that are generated from `values.yaml`. Each
+environment can have an additional overlay.
 
 ## Bootstrapping
+
+Use `gitopsify bootstrap` to install Argo CD or Flux in an environment and connect it to
+your repository:
 
 ```sh
 gitopsify bootstrap --env uat --git-token "$TOKEN" --wait              # HTTPS
 gitopsify bootstrap --env uat --ssh-key deploy --known-hosts known_hosts --wait   # SSH
 ```
 
-`bootstrap` installs the pinned version (`--argocd-version`,
-`--flux-version`), applies gitopsify's settings next to the upstream install
-without taking over its fields, stores the repository credentials, applies the
-root object and, with `--wait`, waits until every app is synced and healthy.
-It doesn't need the source cluster. `--known-hosts` is required for Flux over
-SSH; Argo CD already knows GitHub, GitLab, Bitbucket and Azure DevOps and gets
-any other host from `--known-hosts`.
+If there is no `gitopsify.yaml` in the current directory, add
+`-c gitops/gitopsify.yaml` to use the copy that `generate` saved in the repository.
+
+`bootstrap` does the following:
+
+1. Installs the pinned version. To choose another version, pass
+   `--argocd-version` or `--flux-version` to `generate`.
+2. Applies the settings that gitopsify needs, without taking over the fields of the
+   upstream install.
+3. Stores the credentials for the repository.
+4. Applies the root object.
+5. With `--wait`, waits until every app is synced and healthy.
+
+It does not need access to the source cluster.
+
+`--known-hosts` is required for Flux over SSH. Argo CD already knows the host keys of
+GitHub, GitLab, Bitbucket and Azure DevOps. For any other host, pass `--known-hosts`.
 
 If you already run Argo CD or Flux, do not use `bootstrap`. Add the
 repository to your installation and apply `argocd/<env>/root.yaml`, or the
@@ -94,22 +116,30 @@ gitopsify status --env uat
 gitopsify status --env uat --wait --timeout 15m   # in CI
 ```
 
-`status` lists every Application, or every Kustomization and HelmRelease,
-that the generated repository declares, with its sync state, health and the
-first error, and reports the ones that don't exist yet as Missing. For an
-unhealthy Argo CD app it names the resource that holds it back: an HPA without
-metrics, an unbound PVC, an Ingress without an address, pods that aren't
-ready.
+As with `bootstrap`, add `-c gitops/gitopsify.yaml` if there is no `gitopsify.yaml` in the
+current directory.
 
-`--wait` (on `status` and `bootstrap`) waits for every app to be synced and
-healthy, and stops early when everything is synced but some apps stay
-Degraded. On clusters where some resources can't become healthy, for example
-without an ingress controller, `--wait-for synced` waits for Argo CD to apply
-everything and reports health without waiting for it.
+`status` lists all the Applications, or all the Kustomizations and HelmReleases, that are
+in the generated repository. It shows the sync state, the health and the first error of
+each one. Objects that do not exist yet are shown as Missing.
+
+For an Argo CD app that is not healthy, `status` also shows which resource causes the
+problem, for example an HPA without metrics, an unbound PVC, an Ingress without an address
+or pods that are not ready.
+
+Use `--wait` with `status` or `bootstrap` to wait until every app is synced and healthy.
+It stops early if everything is synced but some apps stay Degraded.
+
+In some clusters, not all resources can become healthy, for example because there is no
+ingress controller. Use `--wait-for synced` there. gitopsify then waits until Argo CD has
+applied everything, and reports the health without waiting for it.
 
 ## Regenerating
 
-Run `generate` again whenever the source changed or you changed
-`gitopsify.yaml`. Files gitopsify generated before and no longer produces are
-removed; files you added are kept. Commit the result like any other change,
-ideally through a pull request.
+Run `generate` again after the source cluster or your `gitopsify.yaml` changes. Files that
+gitopsify generated before and no longer produces are removed. Files that you added are
+kept. See
+[Regenerating into an existing repository](concepts.md#regenerating-into-an-existing-repository)
+for details.
+
+Commit the result like any other change. We recommend that you use a pull request.

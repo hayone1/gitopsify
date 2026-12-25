@@ -67,16 +67,18 @@ func frontmatter(doc, key string) string {
 func newSkills(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "skills",
-		Short: "Install the gitopsify skills for AI coding agents (Claude Code, Codex, Gemini CLI, Cursor, Copilot)",
-		Long: `gitopsify ships agent skills: playbooks an AI coding agent follows to run a
-migration with you, including the parts gitopsify leaves to people on purpose -
-creating the remote repository on GitHub, GitLab, Azure DevOps or Bitbucket,
-deploy keys, installing controllers, loading Secrets into a secret manager and
-verifying the result.
+		Short: "Manage the gitopsify skills for AI coding agents",
+		Long: `Manage the skills that gitopsify includes for AI coding agents, such as Claude
+Code, Codex, Gemini CLI, Cursor and GitHub Copilot.
 
-The skills use the open Agent Skills format. Claude Code users can also install
-them as a plugin (/plugin marketplace add hayone1/gitopsify), and Gemini CLI
-users as an extension (gemini extensions install https://github.com/hayone1/gitopsify).`,
+An agent uses the skills to run a migration with you. They also cover steps that
+the CLI does not do, such as creating the remote repository on GitHub, GitLab,
+Azure DevOps or Bitbucket, adding deploy keys, installing controllers, loading
+Secrets into a secret manager and verifying the result.
+
+The skills use the Agent Skills format. You can also install them as a Claude
+Code plugin (/plugin marketplace add hayone1/gitopsify) or as a Gemini CLI
+extension (gemini extensions install https://github.com/hayone1/gitopsify).`,
 		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(newSkillsList(o), newSkillsShow(o), newSkillsInstall(o))
@@ -137,16 +139,20 @@ func newSkillsInstall(o *options) *cobra.Command {
 	var dir string
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Install the skills for your AI coding agents",
-		Long: `Copies every gitopsify skill into the skills directory of the chosen agents,
-replacing earlier versions of the gitopsify skills and leaving other skills
-alone. By default they go to your home directory for the agents most people
-use: ~/.agents/skills (Codex, Gemini CLI, Cursor, GitHub Copilot) and
-~/.claude/skills (Claude Code). --project installs into the current project
-instead, to share them through Git.
+		Short: "Install the skills for AI coding agents",
+		Long: `Install all gitopsify skills to the skills directory of one or more agents.
+Earlier versions of the gitopsify skills are replaced. Other skills are not
+changed.
 
-Agents: agents (also codex, opencode, antigravity), claude, copilot, cursor,
-gemini, or all.`,
+By default, the skills are installed to these directories in your home
+directory:
+
+  ~/.agents/skills   Codex, Gemini CLI, Cursor and GitHub Copilot
+  ~/.claude/skills   Claude Code
+
+Use --project to install them to the current project, so that you can share them
+through Git. Use --agent to choose other agents: agents (the same as codex,
+opencode and antigravity), claude, copilot, cursor, gemini or all.`,
 		Example: `  gitopsify skills install
   gitopsify skills install --agent claude --project
   gitopsify skills install --dir ~/my-agent/skills`,
@@ -182,10 +188,10 @@ gemini, or all.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringSliceVar(&agents, "agent", nil, "agents to install for: agents, claude, copilot, cursor, gemini, codex, opencode, antigravity or all (default agents,claude)")
-	cmd.Flags().BoolVar(&project, "project", false, "install into the current project instead of your home directory")
-	cmd.Flags().StringVar(&dir, "dir", "", "install into this skills directory instead")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print where the skills would go")
+	cmd.Flags().StringSliceVar(&agents, "agent", nil, "agents to install the skills for: agents, claude, copilot, cursor, gemini, codex, opencode, antigravity or all (default agents,claude)")
+	cmd.Flags().BoolVar(&project, "project", false, "install to the current project instead of your home directory")
+	cmd.Flags().StringVar(&dir, "dir", "", "skills directory to install to")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the directories that the skills would be installed to")
 	complete(cmd.Flags(), "agent", "agents", "claude", "copilot", "cursor", "gemini", "codex", "opencode", "antigravity", "all")
 	return cmd
 }

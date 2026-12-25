@@ -55,7 +55,7 @@ func noLocalClusterFlags(cmd *cobra.Command) error {
 type remoteFlags struct{ server string }
 
 func (r *remoteFlags) add(fs *pflag.FlagSet) {
-	fs.StringVar(&r.server, "remote", "", "gitopsify server: a name from gitopsify login, or an address (default: the current one, or $"+remote.EnvServer+")")
+	fs.StringVar(&r.server, "remote", "", "name or address of the gitopsify server (default: the current server from gitopsify login, or $"+remote.EnvServer+")")
 }
 
 func (r *remoteFlags) client() (*remote.Client, error) {
@@ -72,25 +72,33 @@ func newLogin(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "login [address | name]",
 		Short: "Sign in to a gitopsify server",
-		Long: `Signs in to a gitopsify server (gitopsify server, or its Helm chart) and makes it
-the one the run commands talk to.
+		Long: `Sign in to a gitopsify server and make it the current server for the "run"
+commands.
 
-With single sign-on it opens your browser. Where the browser can't reach this
-machine (SSH sessions, containers), --no-browser prints the address and asks for
-the code the server's page shows. --token-stdin signs in with an API token from
-gitopsify server token instead.
+If the server uses single sign-on, the command opens your browser. Use --no-browser
+if the browser cannot reach this machine, for example in an SSH session or a
+container. The command then prints the address and asks for the code that the page
+shows. Use --token-stdin to sign in with an API token created by "gitopsify server
+token".
 
-Sign-ins are saved, readable by you only, in servers.yaml in your configuration
-directory ($` + remote.EnvFile + `). Logging in to a saved server whose sign-in
-is still valid makes it the current one again; --renew signs in afresh.
+Sign-ins are saved to gitopsify/servers.yaml in your configuration directory, and only
+you can read the file. Set $` + remote.EnvFile + ` to use another file. If you log in
+to a saved server and the sign-in is still valid, it becomes the current server
+again. Use --renew to sign in again.
 
-In CI and CronJobs, skip login: set ` + remote.EnvServer + ` to the address and
-` + remote.EnvToken + ` to an API token.`,
+You do not need this command in CI or in a CronJob. Set ` + remote.EnvServer + ` to the
+address of the server and ` + remote.EnvToken + ` to an API token instead.`,
 		Example: `  gitopsify login gitopsify.example.com
-  gitopsify login gitopsify.example.com --no-browser       # over SSH
-  gitopsify server token --name me --role operator          # (an admin) then:
+
+  # Sign in from an SSH session
+  gitopsify login gitopsify.example.com --no-browser
+
+  # Sign in with an API token, which an admin creates with:
+  #   gitopsify server token --name me --role operator
   echo "$TOKEN" | gitopsify login gitopsify.example.com --token-stdin
-  gitopsify login staging                                    # switch to a saved server`,
+
+  # Switch to a saved server
+  gitopsify login staging`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -226,12 +234,12 @@ In CI and CronJobs, skip login: set ` + remote.EnvServer + ` to the address and
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&tokenStdin, "token-stdin", false, "read an API token from standard input instead of signing in with the browser")
-	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "print the sign-in address and ask for the code the page shows (SSH sessions, containers)")
+	cmd.Flags().BoolVar(&tokenStdin, "token-stdin", false, "read an API token from stdin instead of signing in with the browser")
+	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "print the sign-in address and ask for the code that the page shows")
 	cmd.Flags().BoolVar(&renew, "renew", false, "sign in again even if the saved sign-in is still valid")
-	cmd.Flags().StringVar(&name, "name", "", "name to save the server under (default: its host)")
-	cmd.Flags().StringVar(&caFile, "remote-ca", "", "CA file (PEM) the server's certificate is checked against")
-	cmd.Flags().BoolVar(&insecure, "remote-insecure-skip-tls-verify", false, "don't verify the server's certificate (test servers only)")
+	cmd.Flags().StringVar(&name, "name", "", "name to save the server as (default: the host of the server)")
+	cmd.Flags().StringVar(&caFile, "remote-ca", "", "CA file (PEM) to verify the certificate of the server")
+	cmd.Flags().BoolVar(&insecure, "remote-insecure-skip-tls-verify", false, "do not verify the certificate of the server. Only use this for test servers")
 	return cmd
 }
 
@@ -256,9 +264,12 @@ func newLogout(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logout [name]",
 		Short: "Sign out of a gitopsify server",
-		Long: `Revokes the session of a saved sign-in (by default the current one) on the
-server, and removes it from this machine, also when the server can't be reached.
-An API token stays valid until an admin removes it from the Server resource.`,
+		Long: `Sign out of a server and remove the saved sign-in from this machine. The current
+server is used unless you specify a name.
+
+The session is also revoked on the server. If the server cannot be reached, the
+sign-in is only removed from this machine. API tokens stay valid until an admin
+removes them from the Server resource.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -314,7 +325,7 @@ An API token stays valid until an admin removes it from the Server resource.`,
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "forget every saved sign-in")
+	cmd.Flags().BoolVar(&all, "all", false, "remove all saved sign-ins")
 	return cmd
 }
 
@@ -325,9 +336,10 @@ func newWhoami(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "whoami",
 		Short: "Show the signed-in user and their roles",
-		Long: `Asks the current gitopsify server (or --remote) who you are signed in as and
-which roles you have on its clusters and tools. --all lists the saved sign-ins
-instead, without asking any server.`,
+		Long: `Show the user that you are signed in as, and your roles on the clusters and
+tools of the server. The current server is used unless you set --remote.
+
+Use --all to list the saved sign-ins. This does not contact any server.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -432,12 +444,13 @@ func newRun(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Manage runs on a gitopsify server",
-		Long: `Runs migrations, scans and exports on a gitopsify server instead of this machine:
-the server reaches the clusters, tools and Git repositories with its own
-credentials, checks your role, and keeps the log, the files and an audit trail,
-as in its web UI.
+		Long: `Run migrations, scans and exports on a gitopsify server instead of on this machine.
 
-Sign in first (gitopsify login), or set ` + remote.EnvServer + ` and ` + remote.EnvToken + `.`,
+The server uses its own credentials for the clusters, tools and Git repositories,
+and checks that your role allows the action. The log and the files of each run are
+stored on the server, and actions are added to the audit log.
+
+Run "gitopsify login" first, or set ` + remote.EnvServer + ` and ` + remote.EnvToken + `.`,
 		Example: `  gitopsify run start -c gitopsify.yaml --follow
   gitopsify run start -c gitopsify.yaml --publish --branch gitopsify/drift --wait
   gitopsify run list --status failed
@@ -457,27 +470,33 @@ func newRunStart(o *options, rf *remoteFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "start",
 		Short: "Start a migration, scan or export on the server",
-		Long: `Sends a Migration (gitopsify.yaml) or an Export resource (--config) to the
-server and starts it there.
+		Long: `Send a Migration (gitopsify.yaml) or an Export resource to the server and start
+a run. Use --config to set the file.
 
-Migrations: the source cluster is --cluster, or the file's spec.source.context,
-by the name the server registers it under; environments name registered clusters
-in cluster.context. The server reaches them with its own credentials, so the
-file's other access settings (kubeconfig, tokens) are left out. --scan only
-inventories the cluster.
+For a migration, --cluster sets the source cluster, using its name on the
+server. The default is spec.source.context in the file. Environments use
+cluster.context to refer to clusters on the server in the same way. Other access
+settings in the file, such as kubeconfigs and tokens, are not sent because the
+server uses its own credentials. Use --scan to only list what would be migrated.
 
-Exports: the tool is --tool, a tool registered on the server (default: the
-file's only instance); --repo-url is where the output can be pushed.
+For an export, --tool sets the tool, using its name on the server. The default
+is the instance in the file, if there is only one. Use --repo-url to set the
+repository that the output can be pushed to.
 
---publish pushes the output when the run succeeds; with --branch, to that
-branch instead of the one Argo CD or Flux follows, for a pull request: nothing
-is pushed when the output doesn't differ, and a branch holding only gitopsify's
-commits is replaced. --wait waits for the end and exits 1 when the run or the
-push failed; --follow also prints the log.`,
+Use --publish to push the output when the run succeeds. To open a pull request,
+use --branch to push to a different branch than the one that Argo CD or Flux
+follows. Nothing is pushed to it if the output has not changed. If the branch
+only has commits from gitopsify, it is replaced.
+
+Use --wait to wait until the run ends, or --follow to also print the log. The
+command then exits with status 1 if the run or the push failed.`,
 		Example: `  gitopsify run start --follow
   gitopsify run start -c uat.yaml --cluster test --publish --wait
-  # nightly, for a pull request (see docs/scheduled-sync.md)
+
+  # Push to a pull request branch (see docs/scheduled-sync.md)
   gitopsify run start --publish --branch gitopsify/drift --wait -q
+
+  # Export a tool
   gitopsify run start -c gitopsify-grafana.yaml --tool grafana-prod --repo-url https://github.com/acme/grafana.git`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -535,24 +554,24 @@ push failed; --follow also prints the log.`,
 			return waitRun(cmd.Context(), u, c, run.ID, follow, timeout, format)
 		},
 	}
-	cmd.Flags().StringVar(&cluster, "cluster", "", "source cluster, by its name on the server (default: the file's spec.source.context)")
-	cmd.Flags().BoolVar(&scan, "scan", false, "only scan the cluster: what would be migrated, how, and what is left out")
-	cmd.Flags().StringVar(&tool, "tool", "", "tool an export reads, by its name on the server (default: the file's only instance)")
-	cmd.Flags().StringVar(&repoURL, "repo-url", "", "Git repository an export's output is pushed to")
+	cmd.Flags().StringVar(&cluster, "cluster", "", "name of the source cluster on the server (default: spec.source.context in the file)")
+	cmd.Flags().BoolVar(&scan, "scan", false, "only list what would be migrated and what would be skipped")
+	cmd.Flags().StringVar(&tool, "tool", "", "name of the tool to export on the server (default: the instance in the file, if there is only one)")
+	cmd.Flags().StringVar(&repoURL, "repo-url", "", "Git repository to push the output of an export to")
 	cmd.Flags().StringVar(&repoBranch, "repo-branch", "", "branch of --repo-url (default main)")
-	cmd.Flags().BoolVar(&allowPartial, "allow-partial", false, "write an export even if the provider couldn't read everything")
+	cmd.Flags().BoolVar(&allowPartial, "allow-partial", false, "write the output of an export even if the provider could not read everything")
 	cmd.Flags().BoolVar(&publish, "publish", false, "push the output when the run succeeds")
-	cmd.Flags().StringVar(&branch, "branch", "", "with --publish: push to this branch instead, for a pull request")
-	cmd.Flags().StringVar(&message, "message", "", "commit message (default: names the run)")
+	cmd.Flags().StringVar(&branch, "branch", "", "branch to push to, for a pull request, instead of the one that Argo CD or Flux follows. Requires --publish")
+	cmd.Flags().StringVar(&message, "message", "", "commit message (default: a message with the name of the run)")
 	addWaitFlags(cmd.Flags(), &wait, &follow, &timeout, &format)
 	return cmd
 }
 
 func addWaitFlags(fs *pflag.FlagSet, wait, follow *bool, timeout *time.Duration, format *string) {
-	fs.BoolVar(wait, "wait", false, "wait for the run to end; exit 1 when it or its push failed")
-	fs.BoolVarP(follow, "follow", "f", false, "print the run's log until it ends (implies --wait)")
-	fs.DurationVar(timeout, "timeout", 2*time.Hour, "with --wait: give up after this long (the run goes on)")
-	fs.StringVar(format, "format", "table", "output format: table (for people), json or yaml (the run)")
+	fs.BoolVar(wait, "wait", false, "wait until the run ends, and exit with status 1 if the run or the push failed")
+	fs.BoolVarP(follow, "follow", "f", false, "print the log until the run ends (implies --wait)")
+	fs.DurationVar(timeout, "timeout", 2*time.Hour, "maximum time to wait with --wait. The run continues after the timeout")
+	fs.StringVar(format, "format", "table", "output format: table, json or yaml")
 	complete(fs, "format", "table", "json", "yaml")
 }
 
@@ -827,11 +846,11 @@ func newRunList(o *options, rf *remoteFlags) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&f.Status, "status", "", "only runs with this status: queued, running, succeeded, failed or canceled")
-	cmd.Flags().StringVar(&f.Type, "type", "", "only this type: scan, migrate or export")
-	cmd.Flags().StringVar(&f.Cluster, "cluster", "", "only runs on this cluster")
-	cmd.Flags().StringVar(&f.CreatedBy, "created-by", "", "only runs started by this user")
-	cmd.Flags().IntVar(&f.Limit, "limit", 30, "at most this many (up to 500)")
+	cmd.Flags().StringVar(&f.Status, "status", "", "list only runs with this status: queued, running, succeeded, failed or canceled")
+	cmd.Flags().StringVar(&f.Type, "type", "", "list only runs of this type: scan, migrate or export")
+	cmd.Flags().StringVar(&f.Cluster, "cluster", "", "list only runs on this cluster")
+	cmd.Flags().StringVar(&f.CreatedBy, "created-by", "", "list only runs started by this user")
+	cmd.Flags().IntVar(&f.Limit, "limit", 30, "maximum number of runs to list (up to 500)")
 	cmd.Flags().StringVar(&format, "format", "table", "output format: table, json or yaml")
 	complete(cmd.Flags(), "format", "table", "json", "yaml")
 	complete(cmd.Flags(), "status", server.StatusQueued, server.StatusRunning, server.StatusSucceeded, server.StatusFailed, server.StatusCanceled)
@@ -924,7 +943,7 @@ func newRunLogs(o *options, rf *remoteFlags) *cobra.Command {
 	var follow bool
 	cmd := &cobra.Command{
 		Use:   "logs <id>",
-		Short: "Print a run's log",
+		Short: "Print the log of a run",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -949,7 +968,7 @@ func newRunLogs(o *options, rf *remoteFlags) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "keep printing until the run ends")
+	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "print the log until the run ends")
 	return cmd
 }
 
@@ -958,8 +977,10 @@ func newRunWait(o *options, rf *remoteFlags) *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
 		Use:   "wait <id>",
-		Short: "Wait for a run to end; exit 1 when it or its push failed",
-		Args:  cobra.ExactArgs(1),
+		Short: "Wait until a run ends",
+		Long: `Wait until a run ends. The command exits with status 1 if the run or its push
+failed.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
 				return err
@@ -974,8 +995,8 @@ func newRunWait(o *options, rf *remoteFlags) *cobra.Command {
 			return waitRun(cmd.Context(), o.ui(), c, args[0], false, timeout, format)
 		},
 	}
-	cmd.Flags().DurationVar(&timeout, "timeout", 2*time.Hour, "give up after this long (the run goes on)")
-	cmd.Flags().StringVar(&format, "format", "table", "output format: table (for people), json or yaml (the run)")
+	cmd.Flags().DurationVar(&timeout, "timeout", 2*time.Hour, "maximum time to wait. The run continues after the timeout")
+	cmd.Flags().StringVar(&format, "format", "table", "output format: table, json or yaml")
 	complete(cmd.Flags(), "format", "table", "json", "yaml")
 	return cmd
 }
@@ -983,7 +1004,7 @@ func newRunWait(o *options, rf *remoteFlags) *cobra.Command {
 func newRunCancel(o *options, rf *remoteFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "cancel <id>",
-		Short: "Stop a queued or working run",
+		Short: "Cancel a queued or running run",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -1028,12 +1049,15 @@ func newRunPublish(o *options, rf *remoteFlags) *cobra.Command {
 	var branch, message, format string
 	cmd := &cobra.Command{
 		Use:   "publish <id>",
-		Short: "Push a run's output to its Git repository",
-		Long: `Commits a succeeded migration's or export's files and pushes them to the
-repository the run names. --branch pushes to that branch instead, for a pull
-request: nothing is pushed when the output doesn't differ from the run's branch,
-and a branch holding only gitopsify's commits is replaced. Exits 1 when a push
-failed.`,
+		Short: "Push the output of a run to its Git repository",
+		Long: `Commit the files of a migration or export that succeeded, and push them to the
+repository of the run.
+
+To open a pull request, use --branch to push to another branch. Nothing is
+pushed if the output is the same as on the branch of the run. If the branch only
+has commits from gitopsify, it is replaced.
+
+The command exits with status 1 if a push failed.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -1067,9 +1091,9 @@ failed.`,
 			return pushOutcome(r.Publishes[before:])
 		},
 	}
-	cmd.Flags().StringVar(&branch, "branch", "", "push to this branch instead, for a pull request")
-	cmd.Flags().StringVar(&message, "message", "", "commit message (default: names the run)")
-	cmd.Flags().StringVar(&format, "format", "table", "output format: table (for people), json or yaml (the run)")
+	cmd.Flags().StringVar(&branch, "branch", "", "branch to push to, for a pull request, instead of the one that Argo CD or Flux follows")
+	cmd.Flags().StringVar(&message, "message", "", "commit message (default: a message with the name of the run)")
+	cmd.Flags().StringVar(&format, "format", "table", "output format: table, json or yaml")
 	complete(cmd.Flags(), "format", "table", "json", "yaml")
 	return cmd
 }

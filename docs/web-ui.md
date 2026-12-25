@@ -7,17 +7,17 @@ There are two ways to run it:
 
 | | `gitopsify ui` | `gitopsify server` (or the Helm chart) |
 |---|---|---|
-| For | you, on your machine | a team |
-| Sign-in | a single-use link in your terminal | OpenID Connect: Keycloak, Dex, Okta, Entra ID, Google... |
-| Clusters | your kubeconfig's contexts | the ones the server is configured with; optionally read as the signed-in person |
-| Who may do what | you, everything | roles per cluster and tool, from groups |
-| Audit log | yes | yes |
+| Intended for | One person, on their own machine | A team |
+| Sign-in | A single-use link in your terminal | OpenID Connect: Keycloak, Dex, Okta, Entra ID, Google and others |
+| Clusters | The contexts in your kubeconfig | The clusters in the server's configuration. They can be read as the signed-in person |
+| Permissions | You can do everything | Roles per cluster and tool, assigned to groups or users |
+| Audit log | Yes | Yes |
 
-Every run produces the same configuration file that the CLI uses, so you can run it in
-CI as well (`gitopsify generate --config ...`,
-`gitopsify export --config ... --no-input`). Clusters in it are named as the
-server knows them: in CI, point `--context` (or the file's `context`) at your
-kubeconfig's names.
+Every run produces the same configuration file that the CLI uses, so you can also run it
+in CI with `gitopsify generate --config ...` or
+`gitopsify export --config ... --no-input`. The file uses the server's names for
+clusters. In CI, set `--context` (or `context` in the file) to the name in your
+kubeconfig.
 
 ## On your machine
 
@@ -25,11 +25,12 @@ kubeconfig's names.
 gitopsify ui
 ```
 
-It opens the browser, signed in. The sign-in link works once; start
-`gitopsify ui` again for a new one. Runs are kept in your cache directory
-(`--data-dir` to change it). It only listens on localhost. Like the CLI,
-it doesn't keep Secret values from you (the server's protections below
-are for teams).
+This opens the web UI in your browser and signs you in. The sign-in link works once. To
+get a new one, start `gitopsify ui` again.
+
+Runs are stored in your cache directory. Use `--data-dir` to choose another directory.
+The UI only listens on localhost. Like the CLI, it does not hide Secret values from you.
+The protections described in [Security](#security) are for servers used by a team.
 
 ## For a team
 
@@ -71,14 +72,16 @@ ingress:
 Register `https://gitopsify.example.com/api/v1/auth/callback` as the client's
 redirect URL at your identity provider.
 
-The chart runs one replica as a non-root user, with a read-only root file
-system and a PersistentVolumeClaim for runs and the audit log. The cluster it
-runs in is available as `in-cluster` (`inCluster.*`), through a ServiceAccount
-that may list everything and write nothing (`rbac.clusterReader`). Other
-clusters are added under `server.clusters`, with their credentials mounted
-through `extraVolumes`. Behind an ingress, set `server.trustedProxies` to
-the ingress controller's pod CIDR so the audit log and rate limits see
-clients' addresses.
+The chart runs one replica as a non-root user with a read-only root file system. Runs and
+the audit log are stored in a PersistentVolumeClaim.
+
+The cluster that the server runs in is available as `in-cluster` (`inCluster.*`). The
+server reads it with a ServiceAccount that can list everything and write nothing
+(`rbac.clusterReader`). To add other clusters, list them under `server.clusters` and
+mount their credentials with `extraVolumes`.
+
+If the server is behind an ingress, set `server.trustedProxies` to the ingress
+controller's pod CIDR. The audit log and the rate limits then use the client's address.
 
 ### Without Kubernetes
 
@@ -86,17 +89,21 @@ clients' addresses.
 gitopsify server --config server.yaml     # or GITOPSIFY_SERVER_CONFIG, default /etc/gitopsify/server.yaml
 ```
 
-The container image has it too: `docker run -p 8080:8080 -v ./server.yaml:/etc/gitopsify/server.yaml:ro hayone/gitopsify server`.
+You can also run the server from the container image:
+`docker run -p 8080:8080 -v ./server.yaml:/etc/gitopsify/server.yaml:ro hayone/gitopsify server`.
 
 ## Configuration
 
-The server's configuration is a `Server` resource, in YAML, JSON or HCL like
-gitopsify's other files. Secrets in it are references: `{env: VARIABLE}` or
-`{file: /path}`, never values (surrounding whitespace, such as the newline
-of a Secret made from a file, is dropped). Its JSON Schema,
-[gitopsify-server.schema.json](gitopsify-server.schema.json), gives editors
-completion and checks (the first line below enables it in VS Code's YAML
-extension).
+The server is configured with a `Server` resource. Like gitopsify's other files, it can be
+YAML, JSON or HCL.
+
+Secrets in the file must be references, either `{env: VARIABLE}` or `{file: /path}`. You
+cannot write the values in the file. Whitespace around a referenced value is removed, such
+as the newline at the end of a Secret that was created from a file.
+
+There is a JSON Schema, [gitopsify-server.schema.json](gitopsify-server.schema.json), for
+completion and validation in editors. The first line of the example enables it in VS Code's
+YAML extension.
 
 ```yaml
 # yaml-language-server: $schema=https://raw.githubusercontent.com/hayone1/gitopsify/main/docs/gitopsify-server.schema.json
@@ -111,7 +118,7 @@ spec:
   storage:
     type: file                       # or postgres, for several replicas
     # postgres: {url: {env: DATABASE_URL}, maxConnections: 10}
-  trustedProxies: [10.42.0.0/16]     # the ingress controller's pods only (see Protections)
+  trustedProxies: [10.42.0.0/16]     # the ingress controller's pods only (see Requests and trusted proxies)
   metrics:
     token: {env: METRICS_TOKEN}      # /metrics needs "Authorization: Bearer <token>"
   auth:
@@ -158,7 +165,7 @@ spec:
   providers:
     dir: /var/lib/gitopsify/providers
     disableInstall: false            # admins install providers from the UI
-    env: [AWS_*]                     # server variables providers may see (globs; see Protections)
+    env: [AWS_*]                     # server variables providers may see (globs; see Providers)
   git:
     repositories:                    # what runs may check out and push to
       - {url: "https://github.com/acme/shop-*", clusters: [shop-*]}
@@ -188,56 +195,68 @@ spec:
 
 ### Identity providers
 
-| Provider | issuer | Groups |
+| Provider | Issuer | Groups |
 |---|---|---|
-| Keycloak | `https://<host>/realms/<realm>` | add a "Group Membership" mapper (claim `groups`, full path off) to the client |
-| Dex | Dex's issuer | add `groups` to `scopes` |
-| Okta | `https://<org>.okta.com/oauth2/default` | add a `groups` claim to the authorization server |
-| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant>/v2.0` | `groupMembershipClaims` in the app manifest (groups arrive as object IDs: bind those); `usernameClaim: oid` (Entra sends no `email_verified`, and users can change `email`) |
-| Google | `https://accounts.google.com` | none (bind users by email) |
+| Keycloak | `https://<host>/realms/<realm>` | Add a "Group Membership" mapper to the client, with the claim `groups` and full path off |
+| Dex | Dex's issuer | Add `groups` to `scopes` |
+| Okta | `https://<org>.okta.com/oauth2/default` | Add a `groups` claim to the authorization server |
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant>/v2.0` | Set `groupMembershipClaims` in the app manifest. Groups are sent as object IDs, so use the IDs in your bindings. Set `usernameClaim: oid`, because Entra does not send `email_verified` and users can change `email` |
+| Google | `https://accounts.google.com` | Not available. Bind users by email |
 
-The client is confidential (it has a secret) and uses the authorization code
-flow with PKCE.
+The OIDC client must be confidential (it has a secret). The server uses the authorization
+code flow with PKCE.
 
 ### Roles
 
-| Role | May |
+| Role | Permissions |
 |---|---|
-| viewer | see clusters, tools, runs, their logs and files, download them |
-| operator | also scan, generate, export, cancel and push |
-| admin | also delete anyone's runs; without cluster or tool limits, read the audit log and install providers |
+| viewer | See clusters, tools and runs, see the logs and files of runs, and download them |
+| operator | Everything a viewer can do, and scan, generate, export, cancel and push |
+| admin | Everything an operator can do, and delete anyone's runs. Admins without cluster or tool limits can also read the audit log and install providers |
 
-A binding without `clusters` and `tools` applies everywhere. One with
-`clusters` gives nothing on tools, and the other way round. The highest
-matching role wins. `users` match the username (the verified email, unless
-`usernameClaim` names another claim); names match case-insensitively, globs
-(`team-*`) case-sensitively.
+A binding without `clusters` and `tools` applies everywhere. A binding with only
+`clusters` gives no access to tools, and a binding with only `tools` gives no access to
+clusters. If several bindings match, the highest role is used.
+
+`users` are compared with the username. This is the verified email, unless
+`usernameClaim` sets another claim. Names are not case-sensitive, but globs such as
+`team-*` are.
 
 ### Clusters and impersonation
 
-With `impersonate: true` the server reads a cluster as the signed-in person
-and their groups (Kubernetes impersonation), so what someone can migrate is
-what Kubernetes lets them read. Usernames and groups starting with `system:`
-are never impersonated (an identity provider group named `system:masters`
-must not become cluster-admin), nor, without a group prefix, groups starting
-with `kubeadm:` (kubeadm binds `kubeadm:cluster-admins` to cluster-admin).
-`impersonateUserPrefix` and `impersonateGroupPrefix` add prefixes as the API
-server's OIDC flags do, and `impersonateGroups` passes only the groups it
-lists (globs). Set a prefix or the list whenever people can name their own
-groups in the identity provider (self-service groups, Dex's GitHub
-`org:team`): otherwise a group named like one your RBAC binds grants its
-rights. The server's own identity needs the `impersonate` verb (the chart's
-`rbac.impersonate`), which makes it highly privileged: protect it. API
-tokens are impersonated as `token:<name>`, so bind that user in Kubernetes
-for CI scans of such clusters.
+With `impersonate: true`, the server uses Kubernetes impersonation to read a cluster as the
+signed-in person and their groups. People can then only migrate what Kubernetes allows them
+to read.
 
-Without impersonation, the server reads with its own credentials and
-gitopsify's roles decide alone: an operator can migrate everything the
-server can read.
+Some names are never impersonated:
 
-A migration submitted to the server can't name kubeconfigs, token files or
-other paths: clusters are picked by name, and the server fills in how to reach
-them.
+* Usernames and groups that start with `system:`. Otherwise, a group named
+  `system:masters` in the identity provider would become cluster-admin.
+* Groups that start with `kubeadm:`, unless you set a group prefix. kubeadm binds
+  `kubeadm:cluster-admins` to cluster-admin.
+
+You can control which names are sent to the cluster with these options:
+
+* `impersonateUserPrefix` and `impersonateGroupPrefix` add a prefix to names, like the API
+  server's OIDC flags.
+* `impersonateGroups` is a list of globs. Only the groups that match are sent.
+
+Set a prefix or `impersonateGroups` if people can choose the names of their own groups in
+the identity provider, for example with self-service groups or Dex's GitHub `org:team`
+groups. Otherwise, someone can create a group with the same name as one in your RBAC
+bindings and get its permissions.
+
+The server's own identity needs the `impersonate` verb (`rbac.impersonate` in the chart).
+This makes the identity highly privileged, so protect it.
+
+API tokens are impersonated as the user `token:<name>`. To scan these clusters from CI,
+bind that user in Kubernetes.
+
+Without impersonation, the server reads the cluster with its own credentials and only
+gitopsify's roles are checked. An operator can migrate everything that the server can read.
+
+A migration that is submitted to the server cannot contain kubeconfigs, token files or
+other paths. Clusters are selected by name, and the server adds the connection settings.
 
 ### API tokens
 
@@ -245,13 +264,13 @@ them.
 gitopsify server token --name ci --role operator --cluster 'staging-*'
 ```
 
-prints a token and the `spec.auth.tokens` entry that admits it (only its
-SHA-256 is stored). Send it as `Authorization: Bearer <token>`.
+This prints a token and the entry to add to `spec.auth.tokens`. The entry only contains the
+token's SHA-256 hash. Send the token as `Authorization: Bearer <token>`.
 
 ## From the command line
 
-The same `gitopsify` binary talks to a server: what you'd run locally runs on
-the server, with its credentials, your role checks and its audit log.
+You can use the `gitopsify` CLI to start runs on a server. They use the server's
+credentials, check your roles and are recorded in the server's audit log.
 
 ```sh
 gitopsify login gitopsify.acme.io            # single sign-on in your browser
@@ -263,205 +282,255 @@ gitopsify run download <id> -o ./out          # the files it wrote
 gitopsify run publish <id> --branch gitopsify/update   # push, for a pull request
 ```
 
-`run start` sends the Migration (or Export) of `-c` (default
-`./gitopsify.yaml`). The source cluster is `--cluster`, or the file's
-`spec.source.context`, by the name the server registers it under.
-Environments name registered clusters in `cluster.context`. The file's other
-access settings (kubeconfig, tokens) are local, so they're left out. `--wait`
-exits 1 when the run or its push failed; `-q` prints only the run's ID. See
-[scheduled sync](scheduled-sync.md) for jobs that open pull requests.
+`run start` sends the Migration (or Export) in the file given with `-c`. The default is
+`./gitopsify.yaml`.
 
-How the sign-in works:
+* Set the source cluster with `--cluster`, or with `spec.source.context` in the file. Use
+  the name that the cluster is registered under on the server.
+* Environments refer to registered clusters by name in `cluster.context`.
+* The file's other access settings (kubeconfig, tokens) are local, so they are not sent.
+* `--wait` waits for the run and exits with 1 if the run or its push failed.
+* `-q` prints only the run's ID.
 
-- **No change to the identity provider.** The command line uses the server's
-  OIDC client and callback.
-- **You confirm it in the browser.** After single sign-on, a page asks you to
-  confirm that you started `gitopsify login`, showing the check code your
-  terminal shows too. (Anyone can send a sign-in link, and single sign-on
-  often completes without a prompt.)
-- **The browser holds no session.** On confirmation the server gives the
-  browser a code that only the waiting `gitopsify login` can use: it is bound
-  to a secret only that process holds (PKCE), and lasts 5 minutes. The browser
-  passes it to a listener on 127.0.0.1.
-- **`--no-browser`**, for SSH sessions and containers, prints the address
-  instead; the page shows the code to paste back.
-- **The session** lasts `sessionTTL`, like a browser's. It is saved in
-  `servers.yaml` in your configuration directory, readable by you only.
-  `gitopsify logout` revokes it on the server and forgets it. It is also on
-  your profile page, next to your browsers' sessions.
-- **API tokens.** `gitopsify login <address> --token-stdin` signs in with one.
-  In CI, skip `login`: set `GITOPSIFY_REMOTE` to the address and
-  `GITOPSIFY_REMOTE_TOKEN` to the token, which is sent to that server only.
-- **Several servers.** `--remote <name>` picks one for a single command;
-  `gitopsify login <name>` switches to it; `gitopsify whoami --all` lists them.
+See [scheduled sync](scheduled-sync.md) for jobs that open pull requests.
+
+### Signing in
+
+`gitopsify login` uses the server's OIDC client and callback, so you do not need to change
+anything at the identity provider.
+
+1. After single sign-on, a page in the browser asks you to confirm that you started
+   `gitopsify login`. It shows a check code that must match the one in your terminal. This
+   step is needed because anyone can send you a sign-in link, and single sign-on often
+   completes without a prompt.
+2. When you confirm, the server gives the browser a code, and the browser passes it to a
+   listener on 127.0.0.1. The code is valid for 5 minutes. Only the `gitopsify login` that
+   is waiting can use it, because it is bound to a secret that only that process has (PKCE).
+   The browser does not get a session.
+
+In SSH sessions and containers, use `--no-browser`. It prints the address to open, and the
+page shows a code to paste into the terminal.
+
+The session lasts for `sessionTTL`, like a browser session. It is saved in `servers.yaml`
+in your configuration directory, and only you can read the file. The session is also listed
+on your profile page with your browser sessions. `gitopsify logout` revokes it on the
+server and removes it from your machine.
+
+To sign in with an API token, use `gitopsify login <address> --token-stdin`. In CI, you do
+not need `login`. Set `GITOPSIFY_REMOTE` to the server's address and
+`GITOPSIFY_REMOTE_TOKEN` to the token. The token is only sent to that server.
+
+If you use several servers:
+
+* `--remote <name>` selects a server for one command.
+* `gitopsify login <name>` switches to a server.
+* `gitopsify whoami --all` lists them.
 
 ## API
 
-Everything the UI does goes through `/api/v1`, with the session cookie (and an
-`X-Gitopsify-CSRF` header on changes) or an API token:
+The UI uses the API under `/api/v1`. You can call it with an API token, or with the session
+cookie. Requests that change something with the session cookie also need an
+`X-Gitopsify-CSRF` header.
 
-| | |
+| Endpoint | Description |
 |---|---|
-| `GET /api/v1/me` | who you are, your roles |
-| `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}` | your sessions (`?all=true`: everyone's, for admins); revoke one |
-| `GET /api/v1/clusters`, `GET /api/v1/clusters/{name}/check`, `.../namespaces` | clusters |
-| `GET /api/v1/tools`, `GET /api/v1/tools/{name}/check`, `GET/POST /api/v1/providers` | tools and providers |
-| `POST /api/v1/runs` | start a run: `{"type": "scan"\|"migrate", "cluster": "...", "migration": "<yaml>"}` or `{"type": "export", "tool": "...", "export": "<yaml>", "repo": {...}}`, optionally `"publish": {"branch": "..."}` |
-| `GET /api/v1/runs`, `GET /api/v1/runs/{id}` | runs |
-| `GET /api/v1/runs/{id}/events` | the log and status, live (server-sent events) |
-| `GET /api/v1/runs/{id}/files`, `.../files/{path}`, `.../archive` | the output |
-| `POST /api/v1/runs/{id}/publish` | push the output: `{"message": "...", "branch": "..."}` (both optional; a branch is for a pull request: nothing is pushed when the output doesn't differ, and a branch holding only gitopsify's commits is replaced) |
-| `POST /api/v1/runs/{id}/cancel`, `DELETE /api/v1/runs/{id}` | actions |
-| `GET /api/v1/auth/login?cli_challenge=...&cli_state=...[&cli_port=...]`, `GET/POST /api/v1/auth/cli`, `POST /api/v1/auth/token` | the command line's sign-in (`gitopsify login`): start, confirm in the browser, exchange the code |
-| `GET /api/v1/audit` | the audit log (admins) |
+| `GET /api/v1/me` | Your identity and roles |
+| `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}` | List your sessions, or revoke one. Admins without cluster or tool limits can list everyone's with `?all=true` |
+| `GET /api/v1/clusters`, `GET /api/v1/clusters/{name}/check`, `.../namespaces` | Clusters |
+| `GET /api/v1/tools`, `GET /api/v1/tools/{name}/check`, `GET/POST /api/v1/providers` | Tools and providers |
+| `POST /api/v1/runs` | Start a run: `{"type": "scan"\|"migrate", "cluster": "...", "migration": "<yaml>"}` or `{"type": "export", "tool": "...", "export": "<yaml>", "repo": {...}}`, optionally with `"publish": {"branch": "..."}` |
+| `GET /api/v1/runs`, `GET /api/v1/runs/{id}` | Runs |
+| `GET /api/v1/runs/{id}/events` | The live log and status, as server-sent events |
+| `GET /api/v1/runs/{id}/files`, `.../files/{path}`, `.../archive` | The output |
+| `POST /api/v1/runs/{id}/publish` | Push the output: `{"message": "...", "branch": "..."}`. Both fields are optional. Set `branch` to push to a branch for a pull request. Nothing is pushed if the output does not differ, and a branch that only has gitopsify's commits is replaced |
+| `POST /api/v1/runs/{id}/cancel`, `DELETE /api/v1/runs/{id}` | Cancel or delete a run |
+| `GET /api/v1/auth/login?cli_challenge=...&cli_state=...[&cli_port=...]`, `GET/POST /api/v1/auth/cli`, `POST /api/v1/auth/token` | Sign-in for the command line (`gitopsify login`): start, confirm in the browser, and exchange the code |
+| `GET /api/v1/audit` | The audit log (admins) |
 
-`/healthz`, `/readyz` and `/metrics` (Prometheus) need no sign-in.
+`/healthz`, `/readyz` and `/metrics` (Prometheus) do not require sign-in.
 
 ## Security
 
-### Who can do what to whom
+### What each role can access
 
-- **Operators** start runs with the server's access to clusters and tools,
-  and its Git credentials. So:
-  - `git.repositories` lists the repositories runs may check out and push to,
-    per cluster and tool. Without it, an operator of one cluster could push
-    to another team's GitOps repository with the server's token (and Argo CD
-    or Flux would apply it). Leave it empty only on a server for one team.
-  - Secret values reach runs only encrypted for keys an admin chose, unless
-    an admin sets `runs.allowSecretValues`. Without it the server refuses:
-    the `local` and `plain` strategies; jsonPatch `copy`, `move` and `test`
-    operations (they could copy a Secret's data into an annotation, which
-    neither sealing nor SOPS encrypts); transforms that turn a Secret into
-    another kind, or move a Secret whose values are written encrypted to
-    another namespace or name (sealing binds to them: the operator could
-    pick a namespace they control in the target cluster); a custom
-    `sops.encryptedRegex`; and sealing scopes wider than `strict`.
-    Transforms leave such a Secret's values as they are, whatever they set,
-    replace or remove (a result that depends on a value would tell whether
-    a guess was right). Repositories that track `.secrets/` or
-    `*.secrets.auto.tfvars` (where gitopsify writes values in clear) are
-    refused before checking out results into them and before pushing. Sealed Secrets are sealed with the controller the server
-    configures for the target cluster (`clusters[].sealedSecrets`), never one
-    a migration names (it could be the operator's own service). SOPS needs
-    recipients listed in `runs.sopsRecipients` (an operator's own key would
-    let them decrypt every Secret), except on impersonating clusters, where
-    people only read what Kubernetes lets them.
-  - These protections keep values out of what runs produce and people
-    download. They don't protect the target: whoever can push to a target
-    cluster's GitOps repository (operators, through runs) can deploy
-    something there that reads the Secrets migrated to it, and whoever can
-    create SealedSecrets in a namespace there can unseal what was sealed
-    for it. Protect target repositories with branch protection or reviews,
-    and keep `git.repositories` narrow.
-  - Helm values come from release Secrets and often hold passwords. Without
-    `runs.allowSecretValues`, values that look like credentials are
-    replaced with `<redacted by gitopsify: set from a Secret>` and the run
-    warns about each:
-    - strings under keys such as `password`, `token`, `secret`, `apiKey`,
-      `fernetKey`, `bindpw` or `pass`, and the strings of maps (and of
-      lists of maps) under keys whose last word is one (`secrets`,
-      `extraSecrets`, `credentials`, `secureJsonData`), but names,
-      references (`existingSecret`, `{name, key}`, GitLab's `{secret,
-      key}`, `secretName`, `valueFrom`, pull secrets), settings
-      (`mountPath`, `token_url`, `tokenIssuer`, `annotations`), templates
-      (`{{ ... }}`) and switches (`on`, `off`);
-    - numbers under keys ending in a credential word (`adminPin`,
-      `apiKey`; not `passwordMinLength`, `tokenTTL` or `maxToken`);
-    - the value of env pairs such as `{name: DB_PASSWORD, value: ...}`
-      (not settings such as `TOKEN_TTL` or `TOKEN_URL`);
-    - inline TLS private keys (`key` next to `cert`, `crt` or
-      `certificate`, unless it's a file path) and PEM private keys
-      anywhere;
-    - the password of URLs in any string (`postgres://app:<redacted>@db/app`,
-      `--db=...` arguments, lists of hosts; not `$(VAR)` references or
-      templates).
-    Vendored charts' own `values.yaml` too. Set them from a Secret (Flux
-    `valuesFrom`, an encrypted values file) before syncing. This goes by
-    names and shapes: secrets under other names, in query parameters
-    (`?password=`) or in connection strings (`Password=...;`) are written
-    as they are, and a value redacted by mistake shows in the warning.
-    Releases in `helm.mode: manifests` write no values.
-  - Repository URLs must be https or ssh (http with `git.allowHTTP`), with
-    no options, local paths or passwords; git runs with only those
-    protocols, without hooks or symbolic links, and stalls are aborted.
-- **Viewers** see runs, logs and files of their clusters and tools.
-- **Admins** without limits read the audit log and install providers
-  (unless `providers.disableInstall`).
+Viewers can see the runs, logs and files of their clusters and tools.
 
-### Protections
+Operators start runs that use the server's access to clusters and tools, and its Git
+credentials. The sections below describe how to limit this.
 
-- **Sessions** are AES-GCM encrypted, HttpOnly, SameSite=Lax cookies (Secure
-  behind HTTPS); changes need a CSRF header only the UI knows. Sign-ins use
-  PKCE, state and nonce checks; unverified emails don't identify anyone.
-- **Secrets** stay out of runs (see above). The files gitopsify writes
-  values to in clear (`.secrets/`, `*.secrets.auto.tfvars`, git-ignored)
-  are never listed, served, stored in the database or pushed; other
-  `*.secrets.*` files (a SOPS-encrypted values file a repository tracks)
-  aren't listed or served, but are kept and pushed. Exports never write
-  the tool's credentials (their export file names environment
-  variables). Providers run with a minimal
-  environment (`PATH`, `HOME`, proxies, certificates) plus the variables
-  `providers.env` lists (such as `AWS_*` for the pod's cloud identity, or
-  `KUBERNETES_SERVICE_*`, which would let a provider use the server's
-  ServiceAccount), never the server's own secrets (the session key,
-  client secret, database URL, Git and metrics tokens, webhook URLs, any
-  `GITOPSIFY_*` variable) or another tool's settings. Tool settings reach
-  them in the request. This is hygiene, not isolation: providers run as
-  the server's user, so install only providers you trust.
-- **The browser** gets a strict Content-Security-Policy (scripts only from the
-  server, inline ones by hash), `X-Frame-Options: DENY` and HSTS behind HTTPS.
-  Run logs and file contents are shown as text, never as HTML.
-- **Requests** are rate limited per client (tighter for sign-ins), carry an
-  `X-Request-Id`, and are logged as JSON. Behind a proxy, list it in
-  `trustedProxies`: the client is then the last `X-Forwarded-For` entry that
-  isn't a trusted proxy (entries before it are whatever the client sent).
-  List the proxies as narrowly as you can (the ingress controller's pod
-  CIDR): a range people connect from, such as a VPN's, would let them pick
-  the address the audit log and rate limits see. Empty (the default), the
-  client is the address that connected.
-- **Sessions** last `sessionTTL`. Everyone sees theirs on the profile page
-  and can revoke them; admins without limits see and revoke everyone's (when
-  someone leaves, or a laptop is lost). A revoked session stops working at
-  once, on every replica; a live log it has open ends within 15 seconds.
-  Someone who may still sign in at the identity provider can open a new one,
-  so remove them there first. API tokens aren't sessions: remove them from
-  `spec.auth.tokens`. To sign everyone out, rotate `sessionKey`.
-- **The audit log** records sign-ins, runs, pushes, downloads, provider
-  installs and refused requests, as JSON lines in `dataDir/audit` (and the
-  server log with `audit.stdout`), for your SIEM.
+Admins without cluster or tool limits can read the audit log. They can also install
+providers, unless `providers.disableInstall` is set.
+
+### Repositories
+
+`git.repositories` lists the repositories that runs can check out and push to, per cluster
+and tool. Without it, an operator of one cluster can push to another team's GitOps
+repository with the server's token, and Argo CD or Flux would apply the changes. Only leave
+it empty on a server that is used by one team.
+
+Repository URLs must use https or ssh. You can allow http with `git.allowHTTP`. URLs cannot
+contain options, local paths or passwords. Git runs with only those protocols, without hooks
+or symbolic links, and is stopped if it stalls.
+
+### Secret values
+
+By default, Secret values are only written to runs if they are encrypted for keys that an
+admin chose. An admin can turn this off with `runs.allowSecretValues`. Without that setting,
+the server refuses:
+
+* The `local` and `plain` strategies.
+* The `copy`, `move` and `test` operations in jsonPatch transforms. They could copy a
+  Secret's data into an annotation, which is not encrypted by sealing or SOPS.
+* Transforms that turn a Secret into another kind.
+* Transforms that move a Secret whose values are written encrypted to another namespace or
+  name. Sealing binds to the namespace and name, so an operator could choose a namespace
+  that they control in the target cluster.
+* A custom `sops.encryptedRegex`.
+* Sealing scopes wider than `strict`.
+
+Other transforms do not change the values of such a Secret, even if they set, replace or
+remove them. If the result depended on a value, it would show whether a guess was right.
+
+Repositories that track `.secrets/` or `*.secrets.auto.tfvars` are refused, because
+gitopsify writes unencrypted values to these files. This is checked before the output is
+written into a checkout of the repository, and again before pushing.
+
+Sealed Secrets are sealed with the controller that the server configures for the target
+cluster (`clusters[].sealedSecrets`). A migration cannot choose another controller, because
+it could be a service that belongs to the operator. This does not apply if
+`runs.allowSecretValues` is set.
+
+SOPS can only encrypt to recipients that are listed in `runs.sopsRecipients`. With their own
+key, an operator could decrypt every Secret. The list is not used if the source cluster is
+read with impersonation, because people can then only read what Kubernetes allows them to.
+The recipients are checked even if `runs.allowSecretValues` is set.
+
+> **Warning:** These protections keep Secret values out of the output of runs and out of
+> downloads. They do not protect the target cluster. Anyone who can push to a target
+> cluster's GitOps repository, which includes operators through runs, can deploy something
+> that reads the Secrets migrated to that cluster. Anyone who can create SealedSecrets in a
+> namespace of the target cluster can unseal what was sealed for that namespace. Protect
+> target repositories with branch protection or reviews, and keep `git.repositories` as
+> narrow as possible.
+
+### Credentials in Helm values
+
+Helm values are read from release Secrets and often contain passwords. Without
+`runs.allowSecretValues`, values that look like credentials are replaced with
+`<redacted by gitopsify: set from a Secret>`, and the run shows a warning for each one. This
+also applies to the `values.yaml` of vendored charts.
+
+The following values are replaced:
+
+* Strings under keys such as `password`, `token`, `secret`, `apiKey`, `fernetKey`, `bindpw`
+  or `pass`.
+* Strings in maps, and in lists of maps, under keys whose last word is one of these, such as
+  `secrets`, `extraSecrets`, `credentials` or `secureJsonData`.
+* Numbers under keys that end in a credential word, such as `adminPin` or `apiKey`. Keys such
+  as `passwordMinLength`, `tokenTTL` and `maxToken` are not affected.
+* The value of environment variable pairs such as `{name: DB_PASSWORD, value: ...}`. Settings
+  such as `TOKEN_TTL` or `TOKEN_URL` are not affected.
+* Inline TLS private keys (`key` next to `cert`, `crt` or `certificate`, unless it is a file
+  path), and PEM private keys anywhere.
+* The password in URLs in any string, such as `postgres://app:<redacted>@db/app`, `--db=...`
+  arguments and lists of hosts. `$(VAR)` references and templates are not affected.
+
+The following strings are kept, even under the keys in the first two items:
+
+* Names, such as the values of keys that end in `name`.
+* References, such as `existingSecret`, `{name, key}`, GitLab's `{secret, key}`,
+  `secretName`, `valueFrom` and pull secrets.
+* Settings, such as `mountPath`, `token_url`, `tokenIssuer` and `annotations`.
+* Templates (`{{ ... }}`).
+* Switches (`on`, `off`).
+
+Set the replaced values from a Secret before you sync, for example with Flux `valuesFrom` or
+an encrypted values file.
+
+Values are matched by their name and format. Secrets under other names, in query parameters
+(`?password=`) or in connection strings (`Password=...;`) are written unchanged. The
+warning lists the keys of the replaced values, so you can find any that were replaced by
+mistake.
+
+Releases with `helm.mode: manifests` do not write any values.
+
+### Files with Secret values
+
+The files that gitopsify writes unencrypted values to (`.secrets/` and
+`*.secrets.auto.tfvars`, which are git-ignored) are never listed, served, stored in the
+database or pushed. Other `*.secrets.*` files, such as a SOPS-encrypted values file tracked
+by a repository, are not listed or served, but they are kept and pushed.
+
+Exports never write the tool's credentials. The export file contains the names of environment
+variables instead.
+
+### Providers
+
+Providers run with a minimal environment: `PATH`, `HOME`, proxies, certificates and the
+variables listed in `providers.env`. For example, you can list `AWS_*` for the pod's cloud
+identity. Listing `KUBERNETES_SERVICE_*` would let a provider use the server's
+ServiceAccount.
+
+Providers never get the server's own secrets: the session key, the client secret, the database
+URL, Git and metrics tokens, webhook URLs and any `GITOPSIFY_*` variable. They also do not
+get the settings of other tools. The settings of the tool that they read are sent in the
+request.
+
+> **Warning:** Providers are not isolated from the server. They run as the same user, so only
+> install providers you trust.
+
+### Sessions
+
+Sessions are stored in cookies that are encrypted with AES-GCM and set to HttpOnly and
+SameSite=Lax. They are also Secure behind HTTPS. Changes need a CSRF header that only the UI
+knows. Sign-ins use PKCE, state and nonce checks. Unverified emails are not used to identify
+anyone.
+
+A session lasts for `sessionTTL`. Everyone can see and revoke their own sessions on their
+profile page. Admins without cluster or tool limits can see and revoke everyone's sessions,
+for example when someone leaves or loses a laptop.
+
+A revoked session stops working immediately on every replica. If it has a live log open, the
+log ends within 15 seconds. Someone who can still sign in at the identity provider can open a
+new session, so remove them there first.
+
+API tokens are not sessions. To revoke one, remove it from `spec.auth.tokens`. To sign
+everyone out, change `sessionKey`.
+
+### Browser
+
+The UI is served with a strict Content-Security-Policy, which only allows scripts from the
+server and inline scripts by hash. It also sets `X-Frame-Options: DENY`, and HSTS behind
+HTTPS. Run logs and file contents are always shown as text and never as HTML.
+
+### Requests and trusted proxies
+
+Requests are rate limited per client, with a lower limit for sign-ins. Every request has an
+`X-Request-Id` and is logged as JSON.
+
+If the server is behind a proxy, add the proxy to `trustedProxies`. The client's address is
+then the last `X-Forwarded-For` entry that is not a trusted proxy. Entries before it are
+ignored, because the client can set them to anything. `trustedProxies` is empty by default,
+and the client is then the address that connected.
+
+List as few addresses as you can, such as the ingress controller's pod CIDR. If you list a
+range that people connect from, such as a VPN's, they can choose the address that the audit
+log and the rate limits use.
+
+### Audit log
+
+The audit log records sign-ins, runs, pushes, downloads, provider installs and refused
+requests. It is written as JSON lines to `dataDir/audit`, and also to the server log if
+`audit.stdout` is set, so you can send it to your SIEM.
 
 ## Storage and high availability
 
-| `storage.type` | Keeps runs, logs, outputs, sessions, the audit log in | Replicas |
+| `storage.type` | Where runs, logs, outputs, sessions and the audit log are stored | Replicas |
 |---|---|---|
-| `file` (default) | `dataDir` (the chart's PersistentVolumeClaim) | one |
-| `postgres` | a PostgreSQL database (tables `gitopsify_*`, created on start) | several |
+| `file` (default) | `dataDir` (the chart's PersistentVolumeClaim) | One |
+| `postgres` | A PostgreSQL database, in tables named `gitopsify_*` that are created on start | Several |
 
-With PostgreSQL, any replica serves any run: a run works on the replica that
-started it, the others follow its log from the database, cancel it through a
-flag the working replica picks up, and unpack its output (archived in the
-database when it finishes) to serve files or push. Pushes of a run take a
-lock in the database (a two-minute lease renewed while pushing, which
-holds no connection; a replica that can't renew it for a minute stops its
-push and doesn't store the output), so two replicas never push it at
-once, deleting and pruning wait for it, and each push starts from the
-last one's commit (copies older than the stored output are unpacked
-again; unused copies are removed after an hour). The files gitopsify
-writes values to in clear stay out of the database. If a replica dies
-while working, another fails its runs
-within about three and a half minutes (two minutes without a heartbeat,
-by the database's clock, plus the next check) and notifies about them; a
-replica that comes back stops working on runs it no longer owns, and a
-run whose final update failed is failed by the next check. Sessions
-work on every replica because they're sealed with the shared `sessionKey` and
-recorded in the database, which every signed-in request asks.
-
-Use `sslmode=verify-full` in the URL (outputs read from the database get
-pushed to Git). Behind PgBouncer, use session pooling: transaction pooling
-breaks the lock gitopsify takes while creating its tables at startup (and
-pgx's statement cache, unless the URL sets
-`default_query_exec_mode=simple_protocol`). `maxConnections` defaults to 4
-or the number of CPUs, whichever is more.
+### Using PostgreSQL
 
 In the chart:
 
@@ -473,67 +542,127 @@ storage:
 replicaCount: 3                      # adds a PodDisruptionBudget
 ```
 
-With more than one replica, providers installed from the UI would land on
-one pod only, so the chart sets `server.providers.disableInstall: true`
-unless you set it: bring providers in the image, or on a shared volume
-(`server.providers.dir`). Without `existingSecret`, the chart keeps
-`storage.postgres.url` in a Secret of its own (`<release>-postgres`), which
-also works next to `secrets.existingSecret`.
+Use `sslmode=verify-full` in the URL, because outputs that are read from the database are
+pushed to Git.
+
+If you use PgBouncer, use session pooling. Transaction pooling breaks the lock that gitopsify
+takes while it creates its tables at startup. It also breaks pgx's statement cache, unless the
+URL sets `default_query_exec_mode=simple_protocol`.
+
+`maxConnections` defaults to 4 or the number of CPUs, whichever is higher.
+
+Without `existingSecret`, the chart stores `storage.postgres.url` in its own Secret
+(`<release>-postgres`). This also works together with `secrets.existingSecret`.
+
+With more than one replica, a provider installed from the UI would only be installed in one
+pod. The chart therefore sets `server.providers.disableInstall: true`, unless you set it
+yourself. Add providers to the image or to a shared volume (`server.providers.dir`) instead.
+
+### How replicas work together
+
+A run is executed by the replica that started it, and any replica can serve it. The other
+replicas read its log from the database. They cancel it by setting a flag in the database
+that the executing replica checks. When the run finishes, its output is archived in the
+database, and other replicas unpack it to serve files or push. Unencrypted Secret files are
+not stored in the database.
+
+Two replicas never push the same run at the same time:
+
+* A push takes a lock in the database. The lock is a two-minute lease that is renewed during
+  the push, and it does not hold a connection.
+* A replica that cannot renew the lock for a minute stops its push and does not store the
+  output.
+* Deleting and pruning a run wait for the lock.
+* Each push starts from the commit of the last one. Local copies that are older than the
+  stored output are unpacked again. Unused copies are removed after an hour.
+
+If a replica dies during a run, another replica marks the run as failed and sends the
+notifications. This takes up to about three and a half minutes: two minutes without a
+heartbeat, measured with the database's clock, and the time until the next check. A replica
+that comes back stops working on runs that it no longer owns. If the final update of a run
+failed, the next check marks the run as failed.
+
+Sessions work on every replica, because they are encrypted with the shared `sessionKey` and
+recorded in the database. The database is checked on every signed-in request.
 
 ## Operating it
 
-- Back up `dataDir` with file storage, or the database with PostgreSQL; the
-  configuration and its Secrets come from Git and your secret store.
-- Behind an ingress, set `server.trustedProxies` (otherwise every client
-  shares the ingress controller's rate limits) and `server.metrics.token`
-  (the ingress serves `/metrics` too); `metrics.serviceMonitor.tokenSecret`
-  names the Secret Prometheus reads the token from.
-- Metrics: `gitopsify_http_requests_total`,
-  `gitopsify_http_request_duration_seconds`, `gitopsify_runs_total`,
-  `gitopsify_runs_active`, `gitopsify_logins_total`.
-- OpenTelemetry traces (a span per API request and per run, Kubernetes
-  calls), metrics and logs go to a collector when `OTEL_*` variables or the
-  chart's `opentelemetry.endpoint` ask for it: [observability](observability.md).
-- Stopping the server (a restart, a rolling update) fails the runs it was
-  working on as "interrupted" (start them again); `/readyz` fails while it
-  stops, so new requests go to other replicas. Runs whose server died are
-  failed when it starts again (file storage) or by another replica.
-- With file storage the server runs as one replica (the chart refuses more).
-- The chart's ClusterRole lists and watches every resource and never gets
-  single objects: `get` on `"*"` would also cover subresources such as
-  `nodes/proxy` (the kubelet), `pods/log` and `services/proxy`. A Role in
-  the sealed-secrets controller's namespace allows fetching its certificate
-  through that one service's proxy (`inCluster.sealedSecrets`).
+### Backups
+
+Back up `dataDir` if you use file storage, or the database if you use PostgreSQL. The
+configuration and its Secrets come from Git and your secret store.
+
+### Running behind an ingress
+
+* Set `server.trustedProxies`. Otherwise, all clients share the ingress controller's rate
+  limits.
+* Set `server.metrics.token`, because the ingress also serves `/metrics`. Set
+  `metrics.serviceMonitor.tokenSecret` to the name of the Secret that Prometheus reads the
+  token from.
+
+### Monitoring
+
+The server has these Prometheus metrics:
+
+* `gitopsify_http_requests_total`
+* `gitopsify_http_request_duration_seconds`
+* `gitopsify_runs_total`
+* `gitopsify_runs_active`
+* `gitopsify_logins_total`
+
+It can also send OpenTelemetry traces, metrics and logs to a collector. The traces have a
+span for each API request, run and Kubernetes call. To enable this, set the `OTEL_*`
+variables or `opentelemetry.endpoint` in the chart. See [observability](observability.md).
+
+### Restarts and updates
+
+When the server stops, for example for a restart or a rolling update, the runs it was working
+on fail as "interrupted". Start them again afterwards. `/readyz` fails while the server is
+stopping, so new requests go to other replicas.
+
+If a server died during a run, the run is marked as failed when the server starts again (file
+storage) or by another replica (PostgreSQL). With file storage, the server runs as one replica,
+and the chart refuses more.
+
+### Cluster permissions
+
+The chart's ClusterRole can list and watch every resource, but it cannot get single objects.
+`get` on `"*"` would also allow subresources such as `nodes/proxy` (the kubelet), `pods/log`
+and `services/proxy`. A Role in the sealed-secrets controller's namespace allows fetching the
+controller's certificate through the proxy of that one service (`inCluster.sealedSecrets`).
 
 ### Known limits
 
-- A session keeps the groups it was opened with: changes at the identity
-  provider count from the next sign-in (revoke the session to force one).
-- Without `git.repositories`, runs may use any https or ssh remote,
-  internal addresses included, and Git's errors tell whether one answers.
-  The server warns at startup when roles are limited to clusters or tools
-  but repositories aren't.
-- Without a verified email, the username is `preferred_username` (or the
-  claim `usernameClaim` names): make sure people can't choose it in the
-  identity provider, or bindings by email could match it.
-- Run logs are written to the store a line at a time; `maxQueuedPerUser`
-  is checked before a run is created, so simultaneous requests can pass it
-  by a few.
+* A session keeps the groups that the person had when they signed in. Changes at the identity
+  provider apply from the next sign-in. Revoke the session to force one.
+* Without `git.repositories`, runs can use any https or ssh remote, including internal
+  addresses, and Git's errors show whether an address answers. The server prints a warning at
+  startup if roles are limited to clusters or tools but repositories are not.
+* Without a verified email, the username is `preferred_username`, or the claim set in
+  `usernameClaim`. Make sure that people cannot choose this value in the identity provider.
+  Otherwise, it could match a binding by email.
+* `maxQueuedPerUser` is checked before a run is created, so simultaneous requests can exceed
+  it by a few runs.
+* Run logs are written to the store one line at a time.
 
 ## Developing the UI
 
-The UI is a Nuxt app (Vue, Nuxt UI) in `ui/`, built into `web/dist` and
-embedded in the binary by `make ui build`. For development, run
-`gitopsify ui --listen 127.0.0.1:8080` and `make ui-dev` (http://localhost:3000
-proxies the API). The end-to-end test (Keycloak, kind, a Git server and a
-browser) is `test/e2e/webui/run.sh`, run on a throwaway machine; it saves
-every screenshot in the light and the dark theme.
+The UI is a Nuxt app (Vue, Nuxt UI) in `ui/`. `make ui build` builds it into `web/dist` and
+embeds it in the binary.
 
-The look follows IBM's [Carbon Design System](https://carbondesignsystem.com)
-(Apache-2.0): its palettes as Nuxt UI colors and its White and Gray 100
-themes as Nuxt UI's variables (`ui/app/assets/css/main.css`,
-`ui/app/app.config.ts`), square corners and IBM Plex (SIL OFL 1.1; its
-license travels in the font files), bundled so nothing is fetched. Text keeps
-4.5:1 contrast in both themes, tinted badges included. The color mode (System, Light, Dark) is in the sidebar and on the
-sign-in page; it follows the system until someone picks one, and the browser
-remembers it.
+For development, run `gitopsify ui --listen 127.0.0.1:8080` and `make ui-dev`, and open
+http://localhost:3000. It proxies the API.
+
+The end-to-end test uses Keycloak, kind, a Git server and a browser. Run
+`test/e2e/webui/run.sh` on a throwaway machine. It saves every screenshot in the light and the
+dark theme.
+
+The design follows IBM's [Carbon Design System](https://carbondesignsystem.com) (Apache-2.0):
+
+* Carbon's palettes are used as Nuxt UI colors, and its White and Gray 100 themes as Nuxt UI's
+  variables. They are in `ui/app/assets/css/main.css` and `ui/app/app.config.ts`.
+* Corners are square, and the font is IBM Plex (SIL OFL 1.1, with the license in the font
+  files). The font is bundled, so nothing is downloaded.
+* Text has a contrast of at least 4.5:1 in both themes, including on tinted badges.
+* The color mode (System, Light, Dark) can be changed in the sidebar and on the sign-in page.
+  It follows the system by default, and the browser remembers the choice.

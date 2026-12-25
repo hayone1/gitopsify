@@ -7,49 +7,57 @@ the changes to a branch and you can open a pull request for them.
 gitopsify does not have a controller for this. You run it from a Kubernetes CronJob or
 your CI system, with these options:
 
-| | |
+| Option | Description |
 |---|---|
-| `generate --push --push-branch gitopsify/sync` | regenerates on top of the branch Argo CD or Flux follows and pushes to a branch of its own, only when something changed |
-| `generate --exit-code` | exits 2 when files changed (0 when not), so the job knows whether to open a pull request |
-| `generate --dry-run --exit-code` | compares with the output directory as it is (a checkout you keep), without writing: `+` new, `~` changed, `-` removed, `=` kept. In an empty directory everything is new |
-| `GITOPSIFY_PUSH_TOKEN` | pushes over HTTPS with a token, without a credential helper (`GITOPSIFY_PUSH_USERNAME`, default `x-access-token`). It goes only to the host of the configured repository, so keep the configuration where only trusted people change it |
-| `run start --publish --branch ...` | the same on a [gitopsify server](web-ui.md), which holds the cluster and Git credentials |
+| `generate --push --push-branch gitopsify/sync` | Regenerates the files on top of the branch that Argo CD or Flux follows, and pushes them to a separate branch. It only pushes when something changed |
+| `generate --exit-code` | Exits with 2 when files changed and 0 when they did not, so the job knows whether to open a pull request |
+| `generate --dry-run --exit-code` | Compares with the current files in the output directory, such as a checkout that you keep, and does not write anything. It shows `+` for new, `~` for changed, `-` for removed and `=` for kept files. In an empty directory, all files are new |
+| `GITOPSIFY_PUSH_TOKEN` | A token for pushing over HTTPS without a credential helper. The username is `x-access-token`, unless you set `GITOPSIFY_PUSH_USERNAME`. The token is only sent to the host of the configured repository, so keep the configuration in a place where only trusted people can change it |
+| `run start --publish --branch ...` | Does the same on a [gitopsify server](web-ui.md), which has the cluster and Git credentials |
 
-Re-running gives the same files when nothing changed: objects keep their file
-names, apps their order, and sealed or SOPS-encrypted Secrets keep their
-ciphertext while the Secret doesn't change. The `gitopsify.yaml` the
-repository keeps leaves out what belongs to one machine (kubeconfig paths,
-`--in-cluster`, the output directory). An unchanged cluster therefore pushes
-nothing and opens no pull request. Two things do change files once: a new
-gitopsify version (it is named in `gitopsify.yaml` and the README; pin the
-version the job installs), and a new sealing key (the sealed-secrets
-controller makes one every 30 days, and gitopsify seals with the newest).
+If the cluster did not change, gitopsify generates the same files again. It does not push
+anything, and no pull request is opened:
 
-## How the branch behaves
+* Objects keep their file names, and apps keep their order.
+* Sealed Secrets and SOPS-encrypted Secrets keep their ciphertext as long as the Secret does
+  not change.
+* The `gitopsify.yaml` in the repository does not contain settings that are specific to one
+  machine (kubeconfig paths, `--in-cluster` and the output directory).
 
-`--push-branch` (and `--branch` on the server) pushes the regenerated output,
-committed on top of `--revision`, to its own branch:
+Two things change files once, even if the cluster did not change:
 
-- **Nothing differs from `--revision`:** nothing is pushed and the exit code
-  is 0. An earlier pull request whose changes were merged, or undone in the
-  cluster, stays open until you close it or delete the branch.
-- **Something differs:** the branch is created, or replaced when every commit
-  on it was made by gitopsify and not changed since (each gitopsify commit
-  ends with `Generated-by: gitopsify`; an amended one has another
-  committer). One pull request then follows the cluster, as Renovate's do.
-  Only branches under `gitopsify/` are ever replaced: any other branch is
-  only moved forward, so a typo can't overwrite a branch Argo CD follows.
-- **Someone pushed or amended a commit on the branch:** gitopsify stops
-  rather than overwrite it. Merge the pull request, or delete the branch.
-- **The branch already holds the same files:** nothing is pushed, so the pull
-  request isn't touched.
+* A new gitopsify version, because `gitopsify.yaml` and the README contain the version. Pin
+  the version that the job installs.
+* A new sealing key. The sealed-secrets controller creates one every 30 days, and gitopsify
+  seals with the newest key.
+
+## How the branch is updated
+
+`--push-branch` (and `--branch` on the server) commits the regenerated files on top of
+`--revision` and pushes them to a separate branch. What happens next depends on the state of
+the branch:
+
+| Situation | Result |
+|---|---|
+| The files are the same as in `--revision` | Nothing is pushed and the exit code is 0. If the changes of an earlier pull request were merged, or undone in the cluster, that pull request stays open until you close it or delete the branch |
+| The files differ from `--revision` | The branch is created. If it already exists, starts with `gitopsify/` and only has unmodified commits by gitopsify, it is replaced |
+| Someone pushed or amended a commit on the branch | gitopsify stops and does not overwrite the branch. Merge the pull request or delete the branch |
+| The branch already has the same files | Nothing is pushed, and the pull request does not change |
+
+With this, a single pull request follows the cluster, similar to Renovate's pull requests.
+
+Every commit that gitopsify makes ends with `Generated-by: gitopsify`. If someone amends the
+commit, its committer changes, and gitopsify no longer treats it as its own.
+
+gitopsify only replaces branches that start with `gitopsify/`. Other branches can only be
+moved forward, so a typo cannot overwrite a branch that Argo CD follows.
 
 ## A Kubernetes CronJob
 
-Running in the source cluster, with a ServiceAccount that may read everything
-(see [authentication](authentication.md)). The migration comes from a
-ConfigMap: start from the `gitopsify.yaml` in your repository. Each run starts
-from an empty directory, so the branch is checked out fresh.
+This example runs in the source cluster, with a ServiceAccount that can read everything
+(see [authentication](authentication.md)). The migration is stored in a ConfigMap. You can
+use the `gitopsify.yaml` from your repository as a starting point. Every run starts with an
+empty directory, so the branch is always checked out again.
 
 ```yaml
 apiVersion: v1
@@ -116,17 +124,18 @@ spec:
               volumeMounts: [{name: work, mountPath: /work}]
 ```
 
-For GitLab, `POST /api/v4/projects/<id>/merge_requests` with
-`source_branch`/`target_branch` does the same (409 when one is open). Azure
-DevOps, Bitbucket and Gitea have equivalent endpoints.
+For GitLab, use `POST /api/v4/projects/<id>/merge_requests` with `source_branch` and
+`target_branch`. It returns 409 when a merge request is already open. Azure DevOps,
+Bitbucket and Gitea have equivalent endpoints.
 
 ## A scheduled CI job
 
-In the repository itself, with `gh` (GitHub Actions; other CI systems look
-the same). Allow GitHub Actions to create pull requests (Settings, Actions,
-General), and know that pull requests opened with `GITHUB_TOKEN` don't start
-other workflows: use a GitHub App or a token of your own if checks must run on
-them.
+This example runs in the repository itself and uses GitHub Actions and `gh`. The steps are
+the same in other CI systems.
+
+You need to allow GitHub Actions to create pull requests (Settings, Actions, General). Pull
+requests that are opened with `GITHUB_TOKEN` do not start other workflows. If checks must run
+on them, use a GitHub App or your own token.
 
 ```yaml
 on:
@@ -160,15 +169,15 @@ jobs:
         shell: bash
 ```
 
-`-c gitopsify.yaml -o .` regenerates from the configuration the repository
-already holds, into the checkout. Files the job doesn't produce (the workflow
-itself) are left alone.
+`-c gitopsify.yaml -o .` uses the configuration in the repository and writes the files into
+the checkout. Files that the job does not generate, such as the workflow itself, are not
+changed.
 
 ## Through a gitopsify server
 
-The server reaches the cluster and the repository with its own credentials.
-The job only needs an API token (`gitopsify server token --role operator
---cluster test`):
+The server connects to the cluster and the repository with its own credentials. The job only
+needs an API token, which you can create with
+`gitopsify server token --role operator --cluster test`:
 
 ```sh
 set -euo pipefail
@@ -181,36 +190,57 @@ if jq -e '.publishes | any(.pushed or .upToDate)' <<<"$run" >/dev/null; then
 fi
 ```
 
-With `--wait`, `-q` prints only the run's ID, and only when it succeeded. The
-run's `summary.changed` counts the files that differ from the repository, and
-the run stays in the server's history, with its log, for the audit trail.
+With `--wait`, `-q` prints only the run's ID, and only if the run succeeded. The run's
+`summary.changed` is the number of files that differ from the repository. The run and its log
+stay in the server's history, so you can use them for auditing.
 
-## Things to know
+## Notes
 
-- **Deletions are real.** An object deleted from the cluster disappears from
-  the pull request too. So does an object the job can't read: give its
-  ServiceAccount read access to everything you migrate, and watch the job's
-  warnings.
-- **Clusters Argo CD or Flux already manage.** Their objects are left out by
-  default (`already-gitops-managed`). After a takeover that would empty the
-  repository. To capture hand edits made in such a cluster, generate with
-  `--include-managed`. The tracking labels Argo CD and Flux add are removed,
-  so the pull request shows only the edits.
-- **Hand edits in the repository.** By default the job overwrites them, with a
-  warning naming the files. Set `spec.output.merge.edited: keep` (or `fail`)
-  and `keep` paths so the job leaves them alone (see
-  [regenerating](concepts.md#regenerating-into-an-existing-repository)).
-- **Several environments, several repositories.** With `--layout
-  repo-per-env` each environment's repository gets the same branch, and only
-  their files count for `--exit-code`.
-- **A directory of a bigger repository** (`--repo-path`): gitopsify doesn't
-  commit or push those (`--push` only warns). Commit and push from the job
-  instead.
-- **A checkout you keep between runs**: fetch and reset it to the remote
-  branch first. `--push-branch` commits on the checked-out branch, and an
-  out-of-date checkout gives an out-of-date pull request.
-- **One job at a time.** Use `concurrencyPolicy: Forbid`, or a CI concurrency
-  group. Two jobs pushing the same branch stop each other rather than lose
-  commits.
-- **Secrets read from files** (`--from-file`) are encrypted afresh on every
-  run. Read from the cluster, they aren't.
+### Deleted objects
+
+If an object is deleted from the cluster, the pull request removes it from the repository.
+This also happens if the job cannot read an object. Give the job's ServiceAccount read access
+to everything you migrate, and watch the job's warnings.
+
+### Clusters that Argo CD or Flux already manage
+
+Objects that are managed by Argo CD or Flux are skipped by default
+(`already-gitops-managed`). After a takeover, this would empty the repository.
+
+To capture manual changes in such a cluster, generate with `--include-managed`. gitopsify
+removes the tracking labels that Argo CD and Flux add, so the pull request only shows the
+manual changes.
+
+### Manual changes in the repository
+
+By default, the job overwrites generated files that you edited and prints a warning with
+their names. To keep your edits, set `spec.output.merge.edited` to `keep`, or to `fail` to stop
+the job before it writes anything. You can also list paths that the job must not change in
+`spec.output.merge.keep`. See
+[regenerating](concepts.md#regenerating-into-an-existing-repository).
+
+### Multiple environments and repositories
+
+With `--layout repo-per-env`, the same branch is pushed to the repository of each
+environment. Only the files in these repositories count for `--exit-code`.
+
+### A directory in a larger repository
+
+With `--repo-path`, gitopsify does not commit or push. `--push` only prints a warning, and
+`--push-branch` returns an error. Commit and push from the job instead.
+
+### Reusing a checkout between runs
+
+If you keep a checkout between runs, fetch and reset it to the remote branch first.
+`--push-branch` commits on top of the branch that is checked out, so an outdated checkout
+creates an outdated pull request.
+
+### Concurrent jobs
+
+Only run one job at a time. Use `concurrencyPolicy: Forbid`, or a concurrency group in CI. If
+two jobs push to the same branch, one of them fails, so that no commits are lost.
+
+### Secrets from files
+
+Secrets that are read from files (`--from-file`) are encrypted again on every run, so their
+files always change. Secrets that are read from the cluster are not.

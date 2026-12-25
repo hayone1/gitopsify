@@ -17,7 +17,7 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 | [`gitopsify login`](#gitopsify-login) | Sign in to a gitopsify server |
 | [`gitopsify logout`](#gitopsify-logout) | Sign out of a gitopsify server |
 | [`gitopsify migrate`](#gitopsify-migrate) | Run generate, check and bootstrap in one command |
-| [`gitopsify provider`](#gitopsify-provider) | Find, install and inspect providers (Grafana, ...) for gitopsify export |
+| [`gitopsify provider`](#gitopsify-provider) | Manage providers for gitopsify export |
 | [`gitopsify provider info`](#gitopsify-provider-info) | Show what a provider reads and what it needs to connect |
 | [`gitopsify provider install`](#gitopsify-provider-install) | Install or upgrade a provider from its GitHub releases |
 | [`gitopsify provider list`](#gitopsify-provider-list) | List the providers gitopsify can run |
@@ -25,20 +25,20 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 | [`gitopsify provider search`](#gitopsify-provider-search) | Search the provider index |
 | [`gitopsify rules`](#gitopsify-rules) | List the built-in exclusion rules |
 | [`gitopsify run`](#gitopsify-run) | Manage runs on a gitopsify server |
-| [`gitopsify run cancel`](#gitopsify-run-cancel) | Stop a queued or working run |
+| [`gitopsify run cancel`](#gitopsify-run-cancel) | Cancel a queued or running run |
 | [`gitopsify run delete`](#gitopsify-run-delete) | Delete a finished run and its files |
 | [`gitopsify run download`](#gitopsify-run-download) | Download the files a run wrote |
 | [`gitopsify run get`](#gitopsify-run-get) | Show a run |
 | [`gitopsify run list`](#gitopsify-run-list) | List runs, newest first |
-| [`gitopsify run logs`](#gitopsify-run-logs) | Print a run's log |
-| [`gitopsify run publish`](#gitopsify-run-publish) | Push a run's output to its Git repository |
+| [`gitopsify run logs`](#gitopsify-run-logs) | Print the log of a run |
+| [`gitopsify run publish`](#gitopsify-run-publish) | Push the output of a run to its Git repository |
 | [`gitopsify run start`](#gitopsify-run-start) | Start a migration, scan or export on the server |
-| [`gitopsify run wait`](#gitopsify-run-wait) | Wait for a run to end; exit 1 when it or its push failed |
+| [`gitopsify run wait`](#gitopsify-run-wait) | Wait until a run ends |
 | [`gitopsify scan`](#gitopsify-scan) | List what will be migrated from the source cluster and what is skipped |
 | [`gitopsify server`](#gitopsify-server) | Run the web UI and API as a server for a team |
 | [`gitopsify server token`](#gitopsify-server-token) | Create an API token |
-| [`gitopsify skills`](#gitopsify-skills) | Install the gitopsify skills for AI coding agents (Claude Code, Codex, Gemini CLI, Cursor, Copilot) |
-| [`gitopsify skills install`](#gitopsify-skills-install) | Install the skills for your AI coding agents |
+| [`gitopsify skills`](#gitopsify-skills) | Manage the gitopsify skills for AI coding agents |
+| [`gitopsify skills install`](#gitopsify-skills-install) | Install the skills for AI coding agents |
 | [`gitopsify skills list`](#gitopsify-skills-list) | List the bundled skills |
 | [`gitopsify skills show`](#gitopsify-skills-show) | Print a skill's SKILL.md |
 | [`gitopsify status`](#gitopsify-status) | Show the sync status of an environment's apps |
@@ -52,13 +52,16 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 Back up and remove old Helm release records before a takeover.
 
 ```text
-When Argo CD (which renders charts itself) or plain manifests take over objects
-installed with Helm, the release records left in the cluster go stale and a
-later "helm upgrade" would fight the GitOps tool. adopt backs them up and, with
---helm-records backup-delete, removes them. Flux HelmReleases reuse the records,
-so they are kept.
+Back up the Helm release records in the cluster of an environment before a
+takeover, and optionally delete them.
 
-Pair it with "generate --adopt", which writes takeover-safe sync settings.
+When Argo CD or plain manifests take over objects that were installed with Helm,
+the release records stay in the cluster and become out of date. A later "helm
+upgrade" would then conflict with the GitOps tool. By default, the records are
+only backed up. Use --helm-records backup-delete to delete them after the
+backup. With Flux, the records are kept because HelmReleases reuse them.
+
+Use "generate --adopt" to generate sync settings that are safe for a takeover.
 ```
 
 Usage: `gitopsify adopt [flags]`
@@ -71,79 +74,79 @@ Usage: `gitopsify adopt [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--backup-dir` | `.gitopsify-backup/helm-records` | where backups are written |
-| `--dry-run` |  | show what would happen |
-| `--helm-records` | `backup` | keep, backup or backup-delete |
-| `-o`, `--output` |  | directory of the generated repository, whose gitopsify.yaml names the GitOps tool |
-| `-y`, `--yes` |  | don't ask for confirmation |
+| `--backup-dir` | `.gitopsify-backup/helm-records` | directory to write the backups to |
+| `--dry-run` |  | show what would be backed up and deleted, without doing it |
+| `--helm-records` | `backup` | what to do with the Helm release records: keep, backup or backup-delete |
+| `-o`, `--output` |  | directory of the generated repository. Its gitopsify.yaml sets the GitOps tool |
+| `-y`, `--yes` |  | do not ask for confirmation |
 
 **Scope**
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--env` |  | environment to act on: name or name=kube-context (default: the first one) |
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--env` |  | environment to use, as name or name=context (default: the first environment) |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify bootstrap
@@ -151,10 +154,14 @@ Usage: `gitopsify adopt [flags]`
 Install Argo CD or Flux and connect it to the generated repository.
 
 ```text
-Installs the pinned Argo CD or Flux release in an environment's cluster, applies
-the settings the generated apps rely on, registers the repository credentials and
-applies the root object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
-Push the generated repository first. Doesn't need the source cluster.
+Install Argo CD or Flux in the cluster of an environment and connect it to the
+generated repository. Push the repository before you run this command.
+
+This command installs the pinned release, applies the settings that the
+generated apps need, adds the repository credentials, and applies the root
+object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
+
+It does not need access to the source cluster.
 ```
 
 Usage: `gitopsify bootstrap [flags]`
@@ -168,44 +175,44 @@ Usage: `gitopsify bootstrap [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `-o`, `--output` |  | directory of the generated repository (default from the configuration) |
+| `-o`, `--output` |  | directory of the generated repository (default: the output directory in the configuration) |
 
 **Bootstrap**
 
 | Flag | Default | |
 |---|---|---|
-| `--git-token` |  | password or token for an HTTPS repository (or GITOPSIFY_GIT_TOKEN) |
+| `--git-token` |  | password or token for an HTTPS repository (or $GITOPSIFY_GIT_TOKEN) |
 | `--git-username` |  | username for an HTTPS repository (default git) |
-| `--known-hosts` |  | known_hosts file of the Git server, e.g. from ssh-keyscan (needed by Flux over SSH, and by Argo CD for hosts other than GitHub, GitLab, Bitbucket and Azure DevOps) |
-| `--sops-age-key` |  | age key file loaded as Flux's SOPS decryption key |
+| `--known-hosts` |  | known_hosts file for the Git server, e.g. from ssh-keyscan. Required for Flux over SSH, and for Argo CD if the host is not GitHub, GitLab, Bitbucket or Azure DevOps |
+| `--sops-age-key` |  | age key file that Flux uses to decrypt SOPS files |
 | `--ssh-key` |  | private key file for an SSH repository |
-| `--timeout` | `15m0s` | how long to wait for Argo CD or Flux to start (image pulls are the slow part) |
-| `--wait` |  | after bootstrapping, wait until every app is synced and healthy |
-| `--wait-for` | `healthy` | what --wait waits for: healthy, or synced (applied, health aside) |
-| `--wait-timeout` | `20m0s` | how long --wait waits |
-| `-y`, `--yes` |  | don't ask for confirmation |
+| `--timeout` | `15m0s` | maximum time to wait for Argo CD or Flux to start, including image pulls |
+| `--wait` |  | wait until all apps are synced and healthy after the bootstrap |
+| `--wait-for` | `healthy` | status to wait for with --wait: healthy, or synced (applied, health is not checked) |
+| `--wait-timeout` | `20m0s` | maximum time to wait with --wait |
+| `-y`, `--yes` |  | do not ask for confirmation |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--env` |  | environment to act on: name or name=kube-context (default: the first one) |
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--env` |  | environment to use, as name or name=context (default: the first environment) |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify check
@@ -213,13 +220,17 @@ Usage: `gitopsify bootstrap [flags]`
 Check that the target cluster is ready.
 
 ```text
-Checks an environment's cluster against what would be deployed to it:
-  - every kind and API version is served (or its CRD is migrated)
-  - referenced StorageClasses and IngressClasses exist
-  - objects that already exist, and which tool owns them now
-  - Helm release records that would go stale
-  - controllers needed by SealedSecrets/ExternalSecrets
-Exits with status 1 when a check fails.
+Check that the cluster of an environment is ready for what will be deployed to
+it.
+
+The following is checked:
+  - the cluster serves every kind and API version, or the CRD is migrated
+  - the StorageClasses and IngressClasses that are used exist
+  - objects that already exist, and the tool that manages them
+  - Helm release records that would become out of date
+  - the controllers for SealedSecrets and ExternalSecrets are installed
+
+The command exits with status 1 if a check fails.
 ```
 
 Usage: `gitopsify check [flags]`
@@ -239,80 +250,80 @@ Usage: `gitopsify check [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 **Secrets**
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secret data unencrypted |
-| `--eso-store` |  | SecretStore name for --secrets external-secrets |
-| `--eso-store-kind` |  | SecretStore or ClusterSecretStore |
-| `--sealed-secrets-cert` |  | sealed-secrets controller certificate (default: fetched from the environment's cluster) |
-| `--secrets` |  | Secret strategy: skip, local, plain, sops, sealed-secrets or external-secrets |
-| `--sops-age` |  | age recipients for --secrets sops (repeatable) |
+| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secrets without encryption |
+| `--eso-store` |  | name of the SecretStore for --secrets external-secrets |
+| `--eso-store-kind` |  | kind of the store: SecretStore or ClusterSecretStore |
+| `--sealed-secrets-cert` |  | certificate file of the sealed-secrets controller (default: fetched from the cluster of the environment) |
+| `--secrets` |  | how to handle Secrets: skip, local, plain, sops, sealed-secrets or external-secrets |
+| `--sops-age` |  | age recipient for --secrets sops (repeatable) |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--env` |  | environment to act on: name or name=kube-context (default: the first one) |
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--env` |  | environment to use, as name or name=context (default: the first environment) |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify diff
@@ -320,106 +331,113 @@ Usage: `gitopsify check [flags]`
 Show what the first sync will change in the target cluster.
 
 ```text
-Server-side dry-runs every generated object against an environment's cluster
-(as a new field manager, like Argo CD and Flux) and compares the result with the
-live object. Use it before a takeover: a clean diff means the first sync is a
-no-op. Helm apps are rendered with helm template when helm is installed.
+Show the differences between the generated objects and the objects in the
+cluster of an environment. Each object is applied with a server-side dry run,
+using a new field manager like Argo CD and Flux do, and the result is compared
+with the live object.
+
+Run this command before a takeover. If there are no differences, the first sync
+will not change anything.
+
+Helm apps are rendered with "helm template" if helm is installed.
 ```
 
 Usage: `gitopsify diff [flags]`
 
 ```sh
   gitopsify diff --env prod
-  gitopsify diff --env prod --exit-code   # fail CI on changes
+
+  # Fail a CI job if there are differences
+  gitopsify diff --env prod --exit-code
 ```
 
 **Flags**
 
 | Flag | Default | |
 |---|---|---|
-| `--exit-code` |  | exit with status 2 when the sync would change anything |
+| `--exit-code` |  | exit with status 2 if the sync would change anything |
 | `--format` | `table` | output format: table, json or yaml |
-| `--no-helm-template` |  | compare Helm apps using their recorded release manifests |
+| `--no-helm-template` |  | compare Helm apps using the manifests stored in the Helm release instead of helm template |
 | `--show-unchanged` |  | also list unchanged objects |
 
 **Scope**
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 **Secrets**
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secret data unencrypted |
-| `--eso-store` |  | SecretStore name for --secrets external-secrets |
-| `--eso-store-kind` |  | SecretStore or ClusterSecretStore |
-| `--sealed-secrets-cert` |  | sealed-secrets controller certificate (default: fetched from the environment's cluster) |
-| `--secrets` |  | Secret strategy: skip, local, plain, sops, sealed-secrets or external-secrets |
-| `--sops-age` |  | age recipients for --secrets sops (repeatable) |
+| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secrets without encryption |
+| `--eso-store` |  | name of the SecretStore for --secrets external-secrets |
+| `--eso-store-kind` |  | kind of the store: SecretStore or ClusterSecretStore |
+| `--sealed-secrets-cert` |  | certificate file of the sealed-secrets controller (default: fetched from the cluster of the environment) |
+| `--secrets` |  | how to handle Secrets: skip, local, plain, sops, sealed-secrets or external-secrets |
+| `--sops-age` |  | age recipient for --secrets sops (repeatable) |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--env` |  | environment to act on: name or name=kube-context (default: the first one) |
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--env` |  | environment to use, as name or name=context (default: the first environment) |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify doctor
@@ -427,15 +445,18 @@ Usage: `gitopsify diff [flags]`
 Check your tools, configuration and cluster access.
 
 ```text
-Checks, without changing anything:
+Check that gitopsify has what it needs to run. Nothing is changed.
+
+The following is checked:
   - the configuration file
-  - the tools gitopsify calls: git, helm, kubectl or kustomize, sops
-  - the source cluster: connection, how you authenticate, who you are and
-    whether you may read everything
-  - each environment's cluster: the same, and whether you may install Argo CD
-    or Flux there (cluster-admin), and the sealed-secrets controller
-  - the Git repositories: whether they can be reached with your credentials
-Exits with status 1 when a check fails.
+  - the tools that gitopsify calls: git, helm, kubectl or kustomize, and sops
+  - the source cluster: the connection, how you authenticate, your user and
+    whether you can read all objects
+  - the cluster of each environment: the same, whether you can install Argo CD
+    or Flux (cluster-admin), and the sealed-secrets controller
+  - the Git repositories: whether your credentials can access them
+
+The command exits with status 1 if a check fails.
 ```
 
 Usage: `gitopsify doctor [flags]`
@@ -455,102 +476,102 @@ Usage: `gitopsify doctor [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 **Secrets**
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secret data unencrypted |
-| `--eso-store` |  | SecretStore name for --secrets external-secrets |
-| `--eso-store-kind` |  | SecretStore or ClusterSecretStore |
-| `--sealed-secrets-cert` |  | sealed-secrets controller certificate (default: fetched from the environment's cluster) |
-| `--secrets` |  | Secret strategy: skip, local, plain, sops, sealed-secrets or external-secrets |
-| `--sops-age` |  | age recipients for --secrets sops (repeatable) |
+| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secrets without encryption |
+| `--eso-store` |  | name of the SecretStore for --secrets external-secrets |
+| `--eso-store-kind` |  | kind of the store: SecretStore or ClusterSecretStore |
+| `--sealed-secrets-cert` |  | certificate file of the sealed-secrets controller (default: fetched from the cluster of the environment) |
+| `--secrets` |  | how to handle Secrets: skip, local, plain, sops, sealed-secrets or external-secrets |
+| `--sops-age` |  | age recipient for --secrets sops (repeatable) |
 
 **Output**
 
 | Flag | Default | |
 |---|---|---|
-| `--adopt` |  | the target already runs these objects: generate takeover-safe sync settings |
+| `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
 | `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
-| `--edited` |  | generated files changed by hand since gitopsify wrote them: overwrite (default, with a warning), keep or fail |
-| `--env` |  | target environment: name or name=kube-context (repeatable) |
-| `--existing` |  | objects already in an environment's cluster: include (default), skip-owned (leave out those another tool manages there) or skip (leave them all out) |
+| `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
+| `--env` |  | target environment, as name or name=context (repeatable) |
+| `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
 | `--flux-version` |  | Flux version to install (default v2.9.6) |
-| `--force` |  | write into a non-empty directory not created by gitopsify (overwriting its files where gitopsify writes), or remove environments this run doesn't generate |
-| `--keep` |  | never write or remove these paths of the output (globs: * within a directory, ** across; repeatable) |
+| `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
+| `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |
-| `--no-auto-sync` |  | don't enable automated sync on Argo CD applications |
+| `--no-auto-sync` |  | do not enable automated sync for Argo CD Applications |
 | `-o`, `--output` |  | output directory (default ./gitops) |
 | `--pattern` |  | Argo CD pattern: app-of-apps, applicationset or single |
 | `--project` |  | Argo CD project (default gitopsify) |
 | `--repo-path` |  | directory of the output inside the repository |
-| `--repo-url` |  | Git repository the output is pushed to |
+| `--repo-url` |  | URL of the Git repository for the output |
 | `--revision` |  | Git branch (default main) |
 | `--tool` |  | GitOps tool: none, argocd or flux |
-| `--unmanaged` |  | files gitopsify didn't write where it writes: fail (default; overwrite with --force), overwrite or keep |
+| `--unmanaged` |  | what to do with files at output paths that gitopsify did not write: fail, overwrite or keep (default fail, or overwrite with --force) |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify export
@@ -558,60 +579,73 @@ Usage: `gitopsify doctor [flags]`
 Export Grafana and other tools to Terraform or Crossplane.
 
 ```text
-Reads what a tool holds through a provider (see "gitopsify provider") and writes
-it as Terraform and/or Crossplane configuration: one Terraform root module and
-one Kustomization per instance and partition (Grafana organization, Keycloak
-realm, ...), with stable names, files for big JSON documents, and secrets kept
-out of Git.
+Export the objects of a tool such as Grafana to Terraform or Crossplane
+configuration. The objects are read by a provider. Run "gitopsify provider" to
+find and install one.
 
-By default the configuration adopts the objects that were read: Terraform gets
-import blocks and Crossplane objects get external names, so the first plan
-changes nothing and deleting the configuration never deletes the objects.
---no-adopt writes configuration that creates them in another instance instead.
+Each partition of an instance (a Grafana organization or a Keycloak realm, for
+example) gets its own Terraform root module and Kustomization. Large JSON
+documents are written to separate files, and secrets are kept out of Git.
 
-On a terminal, export asks for what flags and the export file don't say, and
-offers to save the answers to gitopsify-<provider>.yaml. In CI, run it with
---no-input: it reads that file, takes credentials from the environment, and
-fails if the provider couldn't read everything (unless --allow-partial).
+By default, the generated configuration adopts the existing objects. Terraform
+uses import blocks and Crossplane uses external names, so the first plan does
+not change anything and deleting the configuration does not delete the objects.
+Use --no-adopt to create the objects in another instance instead.
 
-Exporting again into the same directory updates what changed in the tool. Names
-stay stable across renames, and objects that are no longer exported get
-Terraform "removed" blocks that forget them without destroying them.
+When run in a terminal, the command prompts for anything that is not set by a
+flag or in the export file, and can save the answers to
+gitopsify-<provider>.yaml. In CI, use --no-input. The command then reads the
+export file, takes credentials from the environment, and fails if the provider
+could not read everything. Use --allow-partial to write the rest anyway.
+
+You can export to the same directory again to pick up changes. Names stay the
+same when an object is renamed in the tool. Objects that are no longer exported
+get a Terraform "removed" block, which removes them from the state without
+destroying them.
 ```
 
 Usage: `gitopsify export [provider] [flags]`
 
 ```sh
-  gitopsify export                                   # wizard
+  # Choose the provider and the options interactively
+  gitopsify export
+
+  # Export one Grafana organization to Terraform
   gitopsify export grafana --to terraform --partition main-org
+
+  # Export only folders and dashboards, without prompts
   GRAFANA_URL=https://grafana.example.com GRAFANA_AUTH=admin:secret \
     gitopsify export grafana --no-input --kind Folder,Dashboard
+
+  # Show what would be written for some dashboards
   gitopsify export grafana --include 'Dashboard/main-org/kubernetes-*' --dry-run
-  gitopsify export --no-input                        # replays gitopsify-<provider>.yaml
+
+  # Export again using the choices saved in gitopsify-<provider>.yaml
+  gitopsify export --no-input
 ```
 
 **Flags**
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-partial` |  | write even if the provider couldn't read everything, keeping the previous files of what it couldn't read |
-| `--dry-run` |  | read and show what would be written, without writing |
-| `--exclude` |  | leave out objects matching Kind/partition/name (globs) (repeatable) |
-| `--force` |  | write into a non-empty directory that holds no earlier export |
-| `--include` |  | export only objects matching Kind/partition/name (globs; plus what they reference) (repeatable) |
-| `--index` |  | provider index: a URL or a file |
-| `--install` |  | install the provider (the version the export file pins) if it's missing |
+| `--allow-partial` |  | write the output even if the provider could not read everything. Files of objects that could not be read are kept from the previous export |
+| `--dry-run` |  | show what would be written, without writing it |
+| `--exclude` |  | skip objects that match Kind/partition/name (globs, repeatable) |
+| `--force` |  | write to a non-empty directory that does not contain an earlier export |
+| `--include` |  | export only objects that match Kind/partition/name, and the objects they reference (globs, repeatable) |
+| `--index` |  | URL or file of the provider index |
+| `--install` |  | install the provider if it is missing, using the version pinned in the export file |
 | `--kind` |  | export only these kinds (default: the provider's default kinds) |
-| `--no-adopt` |  | write configuration that creates the objects (no import blocks or external names) |
-| `--no-deps` |  | with --include, don't pull in referenced objects |
+| `--no-adopt` |  | write configuration that creates new objects, without import blocks or external names |
+| `--no-deps` |  | do not add referenced objects when using --include |
 | `-o`, `--output` |  | output directory (default ./<provider>) |
-| `--partition` |  | export only these partitions (organizations, realms...): names, IDs or globs (repeatable) |
-| `--prune` |  | stop managing objects exported before that the selection now leaves out (Terraform forgets them; their Crossplane files are removed) |
-| `--save` |  | save the choices to the export file (gitopsify-<provider>.yaml) |
-| `--secret-values` |  | secret values the tool returns: skip (variables/Secrets you fill in) or local (written to git-ignored files) |
-| `--set` |  | connection setting: name=value, or instance.name=value with several instances (repeatable; see gitopsify provider info) |
-| `--timeout` | `30m0s` | give up reading after this long |
-| `--to` |  | formats to write: terraform, crossplane (default: all the provider supports) |
+| `--partition` |  | export only these partitions, such as organizations or realms, by name, ID or glob (repeatable) |
+| `--prune` |  | stop managing objects from earlier exports that are no longer selected. They are removed from the Terraform state and their Crossplane files are deleted |
+| `--save` |  | save the options to the export file (gitopsify-<provider>.yaml) |
+| `--secret-values` |  | what to do with secret values that the tool returns: skip (you fill in variables or Secrets) or local (write them to git-ignored files) |
+| `--set` |  | connection setting as name=value, or instance.name=value if there are several instances. Run gitopsify provider info to list the settings (repeatable) |
+| `--timeout` | `30m0s` | maximum time to spend reading objects |
+| `--to` |  | formats to write: terraform, crossplane (default: all formats that the provider supports) |
 
 
 ## gitopsify generate
@@ -619,45 +653,53 @@ Usage: `gitopsify export [provider] [flags]`
 Generate the GitOps repository.
 
 ```text
-Runs the whole pipeline against the source cluster and writes the repository.
+Generate a GitOps repository from the objects in the source cluster.
 
-Maturity levels:
-  --tool none     clean Kustomize apps and Helm values; wire them up yourself
-  --tool argocd   plus Applications/ApplicationSets, an AppProject and a pinned
-                  Argo CD bootstrap (--pattern app-of-apps|applicationset|single)
-  --tool flux     plus Flux Kustomizations, HelmReleases and a pinned Flux bootstrap
+Use --tool to choose what is generated:
 
-Re-running it updates the files it generated and keeps files you added. Files
-changed by hand since gitopsify wrote them are overwritten with a warning
-(--edited keep|fail), files it didn't write where it writes stop the run
-(--unmanaged overwrite|keep), and --keep paths are never touched (all three are
-spec.output.merge in gitopsify.yaml).
+  --tool none     Kustomize apps and Helm values, which you connect to your own
+                  tooling
+  --tool argocd   the same, and Applications or ApplicationSets, an AppProject
+                  and a pinned Argo CD bootstrap. Use --pattern to choose
+                  app-of-apps, applicationset or single
+  --tool flux     the same, and Flux Kustomizations, HelmReleases and a pinned
+                  Flux bootstrap
 
-For scheduled runs (a CronJob or CI job that opens a pull request):
---push-branch pushes to a branch of its own, only when the output changed, and
---exit-code exits with status 2 when files changed. Sealed and SOPS-encrypted
-Secrets keep their ciphertext while the Secret doesn't change, so an unchanged
-cluster gives an unchanged repository.
+You can run the command again to update the repository. Files that you added are
+kept. These flags control what happens to other files, and can also be set in
+spec.output.merge in gitopsify.yaml:
+
+  --edited        Generated files that were changed by hand are overwritten with
+                  a warning. Use "keep" or "fail" to change this.
+  --unmanaged     The command fails if it would write to a file that gitopsify
+                  did not create. Use "overwrite" or "keep" to change this.
+  --keep          Files that match these paths are never written or removed.
+
+To open pull requests from a CronJob or a CI job, use --push-branch to push to a
+separate branch when the output changed. With --exit-code, the command exits
+with status 2 when files changed. Sealed Secrets and SOPS files keep their
+ciphertext while the Secret stays the same, so they do not cause changes on
+every run.
 ```
 
 Usage: `gitopsify generate [flags]`
 
 ```sh
-  # test was built by hand; generate an Argo CD app-of-apps repo for uat
+  # Generate an Argo CD app-of-apps repository for uat from the test cluster
   gitopsify generate --context test --tool argocd --env uat=uat-cluster \
     --repo-url https://github.com/acme/platform-gitops.git
 
-  # Flux, one repository per environment, sealed Secrets
+  # Generate one Flux repository per environment, with Sealed Secrets
   gitopsify generate --tool flux --layout repo-per-env --env uat --env prod \
     --secrets sealed-secrets --repo-url git@github.com:acme/gitops.git
 
-  # just one app and what it needs, as plain manifests
+  # Generate plain manifests for one Deployment and its dependencies
   gitopsify generate -r deployment/shop/web -o ./web
 
-  # Argo CD takes over the cluster it was exported from
+  # Let Argo CD take over the cluster that the objects were read from
   gitopsify generate --tool argocd --adopt --env prod=prod --repo-url ...
 
-  # nightly: regenerate and push to a pull request branch when anything changed
+  # Generate again and push to a pull request branch if anything changed
   gitopsify generate -c gitops/gitopsify.yaml -o gitops --push --push-branch gitopsify/drift
 ```
 
@@ -665,119 +707,119 @@ Usage: `gitopsify generate [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--dry-run` |  | show what would be written, changed and removed, without writing |
-| `--exit-code` |  | exit with status 2 when the output changed (or, with --dry-run, would change) |
+| `--dry-run` |  | show which files would be written, changed and removed, without writing them |
+| `--exit-code` |  | exit with status 2 if the output changed, or would change with --dry-run |
 | `-i`, `--interactive` |  | choose the apps to migrate interactively |
 
 **Scope**
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 **Secrets**
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secret data unencrypted |
-| `--eso-store` |  | SecretStore name for --secrets external-secrets |
-| `--eso-store-kind` |  | SecretStore or ClusterSecretStore |
-| `--sealed-secrets-cert` |  | sealed-secrets controller certificate (default: fetched from the environment's cluster) |
-| `--secrets` |  | Secret strategy: skip, local, plain, sops, sealed-secrets or external-secrets |
-| `--sops-age` |  | age recipients for --secrets sops (repeatable) |
+| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secrets without encryption |
+| `--eso-store` |  | name of the SecretStore for --secrets external-secrets |
+| `--eso-store-kind` |  | kind of the store: SecretStore or ClusterSecretStore |
+| `--sealed-secrets-cert` |  | certificate file of the sealed-secrets controller (default: fetched from the cluster of the environment) |
+| `--secrets` |  | how to handle Secrets: skip, local, plain, sops, sealed-secrets or external-secrets |
+| `--sops-age` |  | age recipient for --secrets sops (repeatable) |
 
 **Output**
 
 | Flag | Default | |
 |---|---|---|
-| `--adopt` |  | the target already runs these objects: generate takeover-safe sync settings |
+| `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
 | `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
-| `--edited` |  | generated files changed by hand since gitopsify wrote them: overwrite (default, with a warning), keep or fail |
-| `--env` |  | target environment: name or name=kube-context (repeatable) |
-| `--existing` |  | objects already in an environment's cluster: include (default), skip-owned (leave out those another tool manages there) or skip (leave them all out) |
+| `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
+| `--env` |  | target environment, as name or name=context (repeatable) |
+| `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
 | `--flux-version` |  | Flux version to install (default v2.9.6) |
-| `--force` |  | write into a non-empty directory not created by gitopsify (overwriting its files where gitopsify writes), or remove environments this run doesn't generate |
-| `--keep` |  | never write or remove these paths of the output (globs: * within a directory, ** across; repeatable) |
+| `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
+| `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |
-| `--no-auto-sync` |  | don't enable automated sync on Argo CD applications |
+| `--no-auto-sync` |  | do not enable automated sync for Argo CD Applications |
 | `-o`, `--output` |  | output directory (default ./gitops) |
 | `--pattern` |  | Argo CD pattern: app-of-apps, applicationset or single |
 | `--project` |  | Argo CD project (default gitopsify) |
 | `--repo-path` |  | directory of the output inside the repository |
-| `--repo-url` |  | Git repository the output is pushed to |
+| `--repo-url` |  | URL of the Git repository for the output |
 | `--revision` |  | Git branch (default main) |
 | `--tool` |  | GitOps tool: none, argocd or flux |
-| `--unmanaged` |  | files gitopsify didn't write where it writes: fail (default; overwrite with --force), overwrite or keep |
+| `--unmanaged` |  | what to do with files at output paths that gitopsify did not write: fail, overwrite or keep (default fail, or overwrite with --force) |
 
 **Git**
 
 | Flag | Default | |
 |---|---|---|
-| `--commit` |  | git init (if needed) and commit the output |
+| `--commit` |  | commit the output, and run git init first if needed |
 | `--message` | `Generated by gitopsify` | commit message |
-| `--push` |  | commit and push the output to --repo-url (with your git credentials, or $GITOPSIFY_PUSH_TOKEN over HTTPS) |
-| `--push-branch` |  | with --push: push to this branch instead of --revision, for a pull request; nothing is pushed when the output didn't change |
+| `--push` |  | commit the output and push it to --repo-url, using your git credentials or, over HTTPS, $GITOPSIFY_PUSH_TOKEN |
+| `--push-branch` |  | branch to push to instead of --revision, for a pull request. Nothing is pushed if the output did not change. Requires --push |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify init
@@ -785,14 +827,16 @@ Usage: `gitopsify generate [flags]`
 Create a gitopsify.yaml.
 
 ```text
-Writes gitopsify.yaml. On a terminal it asks for the source cluster, the
-namespaces, the GitOps tool and pattern, the environments and the Secret
-strategy; otherwise (or with --no-input) it uses the flags. Every other command
-reads gitopsify.yaml from the current directory.
+Create a gitopsify.yaml file, which other commands read from the current
+directory.
 
-The file is a Kubernetes-style resource (apiVersion, kind, metadata, spec).
---file picks the syntax by extension: .json for JSON, .hcl for HCL, YAML
-otherwise.
+When run in a terminal, the command prompts for the source cluster, the
+namespaces, the GitOps tool and pattern, the environments and the Secret
+strategy. Otherwise, or with --no-input, it uses the values of the flags.
+
+The file is a Kubernetes-style resource with apiVersion, kind, metadata and
+spec. The extension of --file sets the format: .json for JSON, .hcl for HCL, and
+YAML for anything else.
 ```
 
 Usage: `gitopsify init [flags]`
@@ -812,81 +856,81 @@ Usage: `gitopsify init [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 **Secrets**
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secret data unencrypted |
-| `--eso-store` |  | SecretStore name for --secrets external-secrets |
-| `--eso-store-kind` |  | SecretStore or ClusterSecretStore |
-| `--sealed-secrets-cert` |  | sealed-secrets controller certificate (default: fetched from the environment's cluster) |
-| `--secrets` |  | Secret strategy: skip, local, plain, sops, sealed-secrets or external-secrets |
-| `--sops-age` |  | age recipients for --secrets sops (repeatable) |
+| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secrets without encryption |
+| `--eso-store` |  | name of the SecretStore for --secrets external-secrets |
+| `--eso-store-kind` |  | kind of the store: SecretStore or ClusterSecretStore |
+| `--sealed-secrets-cert` |  | certificate file of the sealed-secrets controller (default: fetched from the cluster of the environment) |
+| `--secrets` |  | how to handle Secrets: skip, local, plain, sops, sealed-secrets or external-secrets |
+| `--sops-age` |  | age recipient for --secrets sops (repeatable) |
 
 **Output**
 
 | Flag | Default | |
 |---|---|---|
-| `--adopt` |  | the target already runs these objects: generate takeover-safe sync settings |
+| `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
 | `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
-| `--edited` |  | generated files changed by hand since gitopsify wrote them: overwrite (default, with a warning), keep or fail |
-| `--env` |  | target environment: name or name=kube-context (repeatable) |
-| `--existing` |  | objects already in an environment's cluster: include (default), skip-owned (leave out those another tool manages there) or skip (leave them all out) |
+| `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
+| `--env` |  | target environment, as name or name=context (repeatable) |
+| `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
 | `--flux-version` |  | Flux version to install (default v2.9.6) |
-| `--force` |  | write into a non-empty directory not created by gitopsify (overwriting its files where gitopsify writes), or remove environments this run doesn't generate |
-| `--keep` |  | never write or remove these paths of the output (globs: * within a directory, ** across; repeatable) |
+| `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
+| `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |
-| `--no-auto-sync` |  | don't enable automated sync on Argo CD applications |
+| `--no-auto-sync` |  | do not enable automated sync for Argo CD Applications |
 | `-o`, `--output` |  | output directory (default ./gitops) |
 | `--pattern` |  | Argo CD pattern: app-of-apps, applicationset or single |
 | `--project` |  | Argo CD project (default gitopsify) |
 | `--repo-path` |  | directory of the output inside the repository |
-| `--repo-url` |  | Git repository the output is pushed to |
+| `--repo-url` |  | URL of the Git repository for the output |
 | `--revision` |  | Git branch (default main) |
 | `--tool` |  | GitOps tool: none, argocd or flux |
-| `--unmanaged` |  | files gitopsify didn't write where it writes: fail (default; overwrite with --force), overwrite or keep |
+| `--unmanaged` |  | what to do with files at output paths that gitopsify did not write: fail, overwrite or keep (default fail, or overwrite with --force) |
 
 
 ## gitopsify login
@@ -894,42 +938,50 @@ Usage: `gitopsify init [flags]`
 Sign in to a gitopsify server.
 
 ```text
-Signs in to a gitopsify server (gitopsify server, or its Helm chart) and makes it
-the one the run commands talk to.
+Sign in to a gitopsify server and make it the current server for the "run"
+commands.
 
-With single sign-on it opens your browser. Where the browser can't reach this
-machine (SSH sessions, containers), --no-browser prints the address and asks for
-the code the server's page shows. --token-stdin signs in with an API token from
-gitopsify server token instead.
+If the server uses single sign-on, the command opens your browser. Use --no-browser
+if the browser cannot reach this machine, for example in an SSH session or a
+container. The command then prints the address and asks for the code that the page
+shows. Use --token-stdin to sign in with an API token created by "gitopsify server
+token".
 
-Sign-ins are saved, readable by you only, in servers.yaml in your configuration
-directory ($GITOPSIFY_REMOTE_CONFIG). Logging in to a saved server whose sign-in
-is still valid makes it the current one again; --renew signs in afresh.
+Sign-ins are saved to gitopsify/servers.yaml in your configuration directory, and only
+you can read the file. Set $GITOPSIFY_REMOTE_CONFIG to use another file. If you log in
+to a saved server and the sign-in is still valid, it becomes the current server
+again. Use --renew to sign in again.
 
-In CI and CronJobs, skip login: set GITOPSIFY_REMOTE to the address and
-GITOPSIFY_REMOTE_TOKEN to an API token.
+You do not need this command in CI or in a CronJob. Set GITOPSIFY_REMOTE to the
+address of the server and GITOPSIFY_REMOTE_TOKEN to an API token instead.
 ```
 
 Usage: `gitopsify login [address | name] [flags]`
 
 ```sh
   gitopsify login gitopsify.example.com
-  gitopsify login gitopsify.example.com --no-browser       # over SSH
-  gitopsify server token --name me --role operator          # (an admin) then:
+
+  # Sign in from an SSH session
+  gitopsify login gitopsify.example.com --no-browser
+
+  # Sign in with an API token, which an admin creates with:
+  #   gitopsify server token --name me --role operator
   echo "$TOKEN" | gitopsify login gitopsify.example.com --token-stdin
-  gitopsify login staging                                    # switch to a saved server
+
+  # Switch to a saved server
+  gitopsify login staging
 ```
 
 **Flags**
 
 | Flag | Default | |
 |---|---|---|
-| `--name` |  | name to save the server under (default: its host) |
-| `--no-browser` |  | print the sign-in address and ask for the code the page shows (SSH sessions, containers) |
-| `--remote-ca` |  | CA file (PEM) the server's certificate is checked against |
-| `--remote-insecure-skip-tls-verify` |  | don't verify the server's certificate (test servers only) |
+| `--name` |  | name to save the server as (default: the host of the server) |
+| `--no-browser` |  | print the sign-in address and ask for the code that the page shows |
+| `--remote-ca` |  | CA file (PEM) to verify the certificate of the server |
+| `--remote-insecure-skip-tls-verify` |  | do not verify the certificate of the server. Only use this for test servers |
 | `--renew` |  | sign in again even if the saved sign-in is still valid |
-| `--token-stdin` |  | read an API token from standard input instead of signing in with the browser |
+| `--token-stdin` |  | read an API token from stdin instead of signing in with the browser |
 
 
 ## gitopsify logout
@@ -937,9 +989,12 @@ Usage: `gitopsify login [address | name] [flags]`
 Sign out of a gitopsify server.
 
 ```text
-Revokes the session of a saved sign-in (by default the current one) on the
-server, and removes it from this machine, also when the server can't be reached.
-An API token stays valid until an admin removes it from the Server resource.
+Sign out of a server and remove the saved sign-in from this machine. The current
+server is used unless you specify a name.
+
+The session is also revoked on the server. If the server cannot be reached, the
+sign-in is only removed from this machine. API tokens stay valid until an admin
+removes them from the Server resource.
 ```
 
 Usage: `gitopsify logout [name] [flags]`
@@ -948,7 +1003,7 @@ Usage: `gitopsify logout [name] [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--all` |  | forget every saved sign-in |
+| `--all` |  | remove all saved sign-ins |
 
 
 ## gitopsify migrate
@@ -956,12 +1011,15 @@ Usage: `gitopsify logout [name] [flags]`
 Run generate, check and bootstrap in one command.
 
 ```text
-Runs the whole migration for one environment:
-  1. scan the source cluster and write the repository (generate)
-  2. commit, and push with --push
-  3. preflight the target cluster (check); stops on failures
-  4. install Argo CD or Flux and apply the root object (bootstrap)
-It asks before changing the target unless --yes is given.
+Run a migration for one environment. This command:
+
+  1. Scans the source cluster and writes the repository, like "generate"
+  2. Commits the repository, and pushes it if --push is set
+  3. Checks the target cluster, like "check", and stops if a check fails
+  4. Installs Argo CD or Flux and applies the root object, like "bootstrap"
+
+It asks for confirmation before it changes the target cluster, unless --yes is
+set.
 ```
 
 Usage: `gitopsify migrate [flags]`
@@ -976,146 +1034,149 @@ Usage: `gitopsify migrate [flags]`
 | Flag | Default | |
 |---|---|---|
 | `-i`, `--interactive` |  | choose the apps to migrate interactively |
-| `--skip-bootstrap` |  | stop after generating and pushing |
-| `--skip-check` |  | don't preflight the target |
+| `--skip-bootstrap` |  | stop before installing Argo CD or Flux |
+| `--skip-check` |  | skip the checks of the target cluster |
 
 **Scope**
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 **Secrets**
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secret data unencrypted |
-| `--eso-store` |  | SecretStore name for --secrets external-secrets |
-| `--eso-store-kind` |  | SecretStore or ClusterSecretStore |
-| `--sealed-secrets-cert` |  | sealed-secrets controller certificate (default: fetched from the environment's cluster) |
-| `--secrets` |  | Secret strategy: skip, local, plain, sops, sealed-secrets or external-secrets |
-| `--sops-age` |  | age recipients for --secrets sops (repeatable) |
+| `--allow-plain-secrets` |  | allow --secrets plain, which writes Secrets without encryption |
+| `--eso-store` |  | name of the SecretStore for --secrets external-secrets |
+| `--eso-store-kind` |  | kind of the store: SecretStore or ClusterSecretStore |
+| `--sealed-secrets-cert` |  | certificate file of the sealed-secrets controller (default: fetched from the cluster of the environment) |
+| `--secrets` |  | how to handle Secrets: skip, local, plain, sops, sealed-secrets or external-secrets |
+| `--sops-age` |  | age recipient for --secrets sops (repeatable) |
 
 **Output**
 
 | Flag | Default | |
 |---|---|---|
-| `--adopt` |  | the target already runs these objects: generate takeover-safe sync settings |
+| `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
 | `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
-| `--edited` |  | generated files changed by hand since gitopsify wrote them: overwrite (default, with a warning), keep or fail |
-| `--env` |  | target environment: name or name=kube-context (repeatable) |
-| `--existing` |  | objects already in an environment's cluster: include (default), skip-owned (leave out those another tool manages there) or skip (leave them all out) |
+| `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
+| `--env` |  | target environment, as name or name=context (repeatable) |
+| `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
 | `--flux-version` |  | Flux version to install (default v2.9.6) |
-| `--force` |  | write into a non-empty directory not created by gitopsify (overwriting its files where gitopsify writes), or remove environments this run doesn't generate |
-| `--keep` |  | never write or remove these paths of the output (globs: * within a directory, ** across; repeatable) |
+| `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
+| `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |
-| `--no-auto-sync` |  | don't enable automated sync on Argo CD applications |
+| `--no-auto-sync` |  | do not enable automated sync for Argo CD Applications |
 | `-o`, `--output` |  | output directory (default ./gitops) |
 | `--pattern` |  | Argo CD pattern: app-of-apps, applicationset or single |
 | `--project` |  | Argo CD project (default gitopsify) |
 | `--repo-path` |  | directory of the output inside the repository |
-| `--repo-url` |  | Git repository the output is pushed to |
+| `--repo-url` |  | URL of the Git repository for the output |
 | `--revision` |  | Git branch (default main) |
 | `--tool` |  | GitOps tool: none, argocd or flux |
-| `--unmanaged` |  | files gitopsify didn't write where it writes: fail (default; overwrite with --force), overwrite or keep |
+| `--unmanaged` |  | what to do with files at output paths that gitopsify did not write: fail, overwrite or keep (default fail, or overwrite with --force) |
 
 **Git**
 
 | Flag | Default | |
 |---|---|---|
-| `--commit` |  | git init (if needed) and commit the output |
+| `--commit` |  | commit the output, and run git init first if needed |
 | `--message` | `Generated by gitopsify` | commit message |
-| `--push` |  | commit and push the output to --repo-url (with your git credentials, or $GITOPSIFY_PUSH_TOKEN over HTTPS) |
+| `--push` |  | commit the output and push it to --repo-url, using your git credentials or, over HTTPS, $GITOPSIFY_PUSH_TOKEN |
 
 **Bootstrap**
 
 | Flag | Default | |
 |---|---|---|
-| `--git-token` |  | password or token for an HTTPS repository (or GITOPSIFY_GIT_TOKEN) |
+| `--git-token` |  | password or token for an HTTPS repository (or $GITOPSIFY_GIT_TOKEN) |
 | `--git-username` |  | username for an HTTPS repository (default git) |
-| `--known-hosts` |  | known_hosts file of the Git server, e.g. from ssh-keyscan (needed by Flux over SSH, and by Argo CD for hosts other than GitHub, GitLab, Bitbucket and Azure DevOps) |
-| `--sops-age-key` |  | age key file loaded as Flux's SOPS decryption key |
+| `--known-hosts` |  | known_hosts file for the Git server, e.g. from ssh-keyscan. Required for Flux over SSH, and for Argo CD if the host is not GitHub, GitLab, Bitbucket or Azure DevOps |
+| `--sops-age-key` |  | age key file that Flux uses to decrypt SOPS files |
 | `--ssh-key` |  | private key file for an SSH repository |
-| `--timeout` | `15m0s` | how long to wait for Argo CD or Flux to start (image pulls are the slow part) |
-| `--wait` |  | after bootstrapping, wait until every app is synced and healthy |
-| `--wait-for` | `healthy` | what --wait waits for: healthy, or synced (applied, health aside) |
-| `--wait-timeout` | `20m0s` | how long --wait waits |
-| `-y`, `--yes` |  | don't ask for confirmation |
+| `--timeout` | `15m0s` | maximum time to wait for Argo CD or Flux to start, including image pulls |
+| `--wait` |  | wait until all apps are synced and healthy after the bootstrap |
+| `--wait-for` | `healthy` | status to wait for with --wait: healthy, or synced (applied, health is not checked) |
+| `--wait-timeout` | `20m0s` | maximum time to wait with --wait |
+| `-y`, `--yes` |  | do not ask for confirmation |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify provider
 
-Find, install and inspect providers (Grafana, ...) for gitopsify export.
+Manage providers for gitopsify export.
 
 ```text
-Providers read the state of a tool, such as Grafana, so "gitopsify export" can
-write it as Terraform or Crossplane configuration. Each provider is a separate
-program, gitopsify-provider-<name>, published in its own repository.
+Manage the providers used by "gitopsify export".
 
-Install one by name from the provider index, or by its GitHub source
-(owner/name) when it isn't listed. Executables named gitopsify-provider-<name>
-on your PATH work too, which is handy when you develop one.
+A provider reads the objects of a tool such as Grafana, so that they can be
+exported to Terraform or Crossplane. Each provider is a separate program named
+gitopsify-provider-<name> with its own repository.
+
+Providers in the provider index can be installed by name. Other providers can be
+installed from GitHub with owner/name. gitopsify also uses any executable named
+gitopsify-provider-<name> in your PATH, which is useful when you develop a
+provider.
 ```
 
 ```sh
@@ -1129,7 +1190,7 @@ on your PATH work too, which is handy when you develop one.
 
 | Flag | Default | |
 |---|---|---|
-| `--index` |  | provider index: a URL or a file (default: the published index, or $GITOPSIFY_PROVIDER_INDEX) |
+| `--index` |  | URL or file of the provider index (default: the published index, or $GITOPSIFY_PROVIDER_INDEX) |
 
 
 ## gitopsify provider info
@@ -1150,11 +1211,15 @@ Usage: `gitopsify provider info <name> [flags]`
 Install or upgrade a provider from its GitHub releases.
 
 ```text
-Downloads a provider release for this machine, checks it against the release's
-checksums, makes sure it runs, and installs it into the providers directory
-($GITOPSIFY_PROVIDERS_DIR to change it). Without a version it installs the latest
-release. GITHUB_TOKEN (or GH_TOKEN) is used when set: for private repositories
-and to avoid GitHub's rate limits.
+Install a provider, or upgrade it to another version. The latest release is
+installed unless you specify a version.
+
+The release for your platform is downloaded from GitHub, verified against its
+checksums and started once to check that it runs. Providers are installed to your
+user data directory. Set $GITOPSIFY_PROVIDERS_DIR to use another directory.
+
+Set GITHUB_TOKEN or GH_TOKEN to install from private repositories or to avoid the
+GitHub API rate limit.
 ```
 
 Usage: `gitopsify provider install <name|owner/name>[@version] [flags]`
@@ -1204,7 +1269,8 @@ Usage: `gitopsify provider search [term] [flags]`
 List the built-in exclusion rules.
 
 ```text
-Lists the rules that leave system and controller-generated objects out. Disable one with --disable-rule or scope.disableDefaultRules.
+List the rules that exclude system objects and objects created by controllers. To disable a
+rule, use --disable-rule or scope.disableDefaultRules in gitopsify.yaml.
 ```
 
 Usage: `gitopsify rules [flags]`
@@ -1215,12 +1281,13 @@ Usage: `gitopsify rules [flags]`
 Manage runs on a gitopsify server.
 
 ```text
-Runs migrations, scans and exports on a gitopsify server instead of this machine:
-the server reaches the clusters, tools and Git repositories with its own
-credentials, checks your role, and keeps the log, the files and an audit trail,
-as in its web UI.
+Run migrations, scans and exports on a gitopsify server instead of on this machine.
 
-Sign in first (gitopsify login), or set GITOPSIFY_REMOTE and GITOPSIFY_REMOTE_TOKEN.
+The server uses its own credentials for the clusters, tools and Git repositories,
+and checks that your role allows the action. The log and the files of each run are
+stored on the server, and actions are added to the audit log.
+
+Run "gitopsify login" first, or set GITOPSIFY_REMOTE and GITOPSIFY_REMOTE_TOKEN.
 ```
 
 ```sh
@@ -1235,12 +1302,12 @@ Sign in first (gitopsify login), or set GITOPSIFY_REMOTE and GITOPSIFY_REMOTE_TO
 
 | Flag | Default | |
 |---|---|---|
-| `--remote` |  | gitopsify server: a name from gitopsify login, or an address (default: the current one, or $GITOPSIFY_REMOTE) |
+| `--remote` |  | name or address of the gitopsify server (default: the current server from gitopsify login, or $GITOPSIFY_REMOTE) |
 
 
 ## gitopsify run cancel
 
-Stop a queued or working run.
+Cancel a queued or running run.
 
 Usage: `gitopsify run cancel <id> [flags]`
 
@@ -1257,9 +1324,9 @@ Usage: `gitopsify run delete <id> [flags]`
 Download the files a run wrote.
 
 ```text
-Downloads the files a migration or export wrote on the server into a new
-directory (-o; default <name>-<id>). Secret values the server keeps (git-ignored
-files) aren't included.
+Download the files that a migration or export wrote on the server. They are
+written to a new directory, which is named <name>-<id> unless you set --output.
+Git-ignored files with secret values stay on the server and are not included.
 ```
 
 Usage: `gitopsify run download <id> [flags]`
@@ -1268,7 +1335,7 @@ Usage: `gitopsify run download <id> [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `-o`, `--output` |  | directory to write into; must be new or empty (default <name>-<id>) |
+| `-o`, `--output` |  | directory to write to. Must be new or empty (default <name>-<id>) |
 
 
 ## gitopsify run get
@@ -1294,17 +1361,17 @@ Usage: `gitopsify run list [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster` |  | only runs on this cluster |
-| `--created-by` |  | only runs started by this user |
+| `--cluster` |  | list only runs on this cluster |
+| `--created-by` |  | list only runs started by this user |
 | `--format` | `table` | output format: table, json or yaml |
-| `--limit` | `30` | at most this many (up to 500) |
-| `--status` |  | only runs with this status: queued, running, succeeded, failed or canceled |
-| `--type` |  | only this type: scan, migrate or export |
+| `--limit` | `30` | maximum number of runs to list (up to 500) |
+| `--status` |  | list only runs with this status: queued, running, succeeded, failed or canceled |
+| `--type` |  | list only runs of this type: scan, migrate or export |
 
 
 ## gitopsify run logs
 
-Print a run's log.
+Print the log of a run.
 
 Usage: `gitopsify run logs <id> [flags]`
 
@@ -1312,19 +1379,22 @@ Usage: `gitopsify run logs <id> [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `-f`, `--follow` |  | keep printing until the run ends |
+| `-f`, `--follow` |  | print the log until the run ends |
 
 
 ## gitopsify run publish
 
-Push a run's output to its Git repository.
+Push the output of a run to its Git repository.
 
 ```text
-Commits a succeeded migration's or export's files and pushes them to the
-repository the run names. --branch pushes to that branch instead, for a pull
-request: nothing is pushed when the output doesn't differ from the run's branch,
-and a branch holding only gitopsify's commits is replaced. Exits 1 when a push
-failed.
+Commit the files of a migration or export that succeeded, and push them to the
+repository of the run.
+
+To open a pull request, use --branch to push to another branch. Nothing is
+pushed if the output is the same as on the branch of the run. If the branch only
+has commits from gitopsify, it is replaced.
+
+The command exits with status 1 if a push failed.
 ```
 
 Usage: `gitopsify run publish <id> [flags]`
@@ -1333,9 +1403,9 @@ Usage: `gitopsify run publish <id> [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--branch` |  | push to this branch instead, for a pull request |
-| `--format` | `table` | output format: table (for people), json or yaml (the run) |
-| `--message` |  | commit message (default: names the run) |
+| `--branch` |  | branch to push to, for a pull request, instead of the one that Argo CD or Flux follows |
+| `--format` | `table` | output format: table, json or yaml |
+| `--message` |  | commit message (default: a message with the name of the run) |
 
 
 ## gitopsify run start
@@ -1343,23 +1413,26 @@ Usage: `gitopsify run publish <id> [flags]`
 Start a migration, scan or export on the server.
 
 ```text
-Sends a Migration (gitopsify.yaml) or an Export resource (--config) to the
-server and starts it there.
+Send a Migration (gitopsify.yaml) or an Export resource to the server and start
+a run. Use --config to set the file.
 
-Migrations: the source cluster is --cluster, or the file's spec.source.context,
-by the name the server registers it under; environments name registered clusters
-in cluster.context. The server reaches them with its own credentials, so the
-file's other access settings (kubeconfig, tokens) are left out. --scan only
-inventories the cluster.
+For a migration, --cluster sets the source cluster, using its name on the
+server. The default is spec.source.context in the file. Environments use
+cluster.context to refer to clusters on the server in the same way. Other access
+settings in the file, such as kubeconfigs and tokens, are not sent because the
+server uses its own credentials. Use --scan to only list what would be migrated.
 
-Exports: the tool is --tool, a tool registered on the server (default: the
-file's only instance); --repo-url is where the output can be pushed.
+For an export, --tool sets the tool, using its name on the server. The default
+is the instance in the file, if there is only one. Use --repo-url to set the
+repository that the output can be pushed to.
 
---publish pushes the output when the run succeeds; with --branch, to that
-branch instead of the one Argo CD or Flux follows, for a pull request: nothing
-is pushed when the output doesn't differ, and a branch holding only gitopsify's
-commits is replaced. --wait waits for the end and exits 1 when the run or the
-push failed; --follow also prints the log.
+Use --publish to push the output when the run succeeds. To open a pull request,
+use --branch to push to a different branch than the one that Argo CD or Flux
+follows. Nothing is pushed to it if the output has not changed. If the branch
+only has commits from gitopsify, it is replaced.
+
+Use --wait to wait until the run ends, or --follow to also print the log. The
+command then exits with status 1 if the run or the push failed.
 ```
 
 Usage: `gitopsify run start [flags]`
@@ -1367,8 +1440,11 @@ Usage: `gitopsify run start [flags]`
 ```sh
   gitopsify run start --follow
   gitopsify run start -c uat.yaml --cluster test --publish --wait
-  # nightly, for a pull request (see docs/scheduled-sync.md)
+
+  # Push to a pull request branch (see docs/scheduled-sync.md)
   gitopsify run start --publish --branch gitopsify/drift --wait -q
+
+  # Export a tool
   gitopsify run start -c gitopsify-grafana.yaml --tool grafana-prod --repo-url https://github.com/acme/grafana.git
 ```
 
@@ -1376,24 +1452,29 @@ Usage: `gitopsify run start [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--allow-partial` |  | write an export even if the provider couldn't read everything |
-| `--branch` |  | with --publish: push to this branch instead, for a pull request |
-| `--cluster` |  | source cluster, by its name on the server (default: the file's spec.source.context) |
-| `-f`, `--follow` |  | print the run's log until it ends (implies --wait) |
-| `--format` | `table` | output format: table (for people), json or yaml (the run) |
-| `--message` |  | commit message (default: names the run) |
+| `--allow-partial` |  | write the output of an export even if the provider could not read everything |
+| `--branch` |  | branch to push to, for a pull request, instead of the one that Argo CD or Flux follows. Requires --publish |
+| `--cluster` |  | name of the source cluster on the server (default: spec.source.context in the file) |
+| `-f`, `--follow` |  | print the log until the run ends (implies --wait) |
+| `--format` | `table` | output format: table, json or yaml |
+| `--message` |  | commit message (default: a message with the name of the run) |
 | `--publish` |  | push the output when the run succeeds |
 | `--repo-branch` |  | branch of --repo-url (default main) |
-| `--repo-url` |  | Git repository an export's output is pushed to |
-| `--scan` |  | only scan the cluster: what would be migrated, how, and what is left out |
-| `--timeout` | `2h0m0s` | with --wait: give up after this long (the run goes on) |
-| `--tool` |  | tool an export reads, by its name on the server (default: the file's only instance) |
-| `--wait` |  | wait for the run to end; exit 1 when it or its push failed |
+| `--repo-url` |  | Git repository to push the output of an export to |
+| `--scan` |  | only list what would be migrated and what would be skipped |
+| `--timeout` | `2h0m0s` | maximum time to wait with --wait. The run continues after the timeout |
+| `--tool` |  | name of the tool to export on the server (default: the instance in the file, if there is only one) |
+| `--wait` |  | wait until the run ends, and exit with status 1 if the run or the push failed |
 
 
 ## gitopsify run wait
 
-Wait for a run to end; exit 1 when it or its push failed.
+Wait until a run ends.
+
+```text
+Wait until a run ends. The command exits with status 1 if the run or its push
+failed.
+```
 
 Usage: `gitopsify run wait <id> [flags]`
 
@@ -1401,8 +1482,8 @@ Usage: `gitopsify run wait <id> [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--format` | `table` | output format: table (for people), json or yaml (the run) |
-| `--timeout` | `2h0m0s` | give up after this long (the run goes on) |
+| `--format` | `table` | output format: table, json or yaml |
+| `--timeout` | `2h0m0s` | maximum time to wait. The run continues after the timeout |
 
 
 ## gitopsify scan
@@ -1412,7 +1493,10 @@ List what will be migrated from the source cluster and what is skipped.
 Usage: `gitopsify scan [flags]`
 
 ```sh
+  # List what will be migrated from the source in gitopsify.yaml, or from the
+  # current context if it sets none
   gitopsify scan
+
   gitopsify scan -n shop -n payments --show-objects
   gitopsify scan -r deployment/shop/web            # one Deployment and what it needs
   gitopsify scan --show-excluded --format yaml
@@ -1423,54 +1507,54 @@ Usage: `gitopsify scan [flags]`
 | Flag | Default | |
 |---|---|---|
 | `--format` | `table` | output format: table, json or yaml |
-| `--show-excluded` |  | list every excluded object and why |
-| `--show-objects` |  | list the objects of every app |
+| `--show-excluded` |  | list all excluded objects and the reason |
+| `--show-objects` |  | list the objects of each app |
 
 **Scope**
 
 | Flag | Default | |
 |---|---|---|
-| `--cluster-scoped` |  | cluster-scoped objects: auto, all or none |
-| `--disable-rule` |  | disable a built-in exclusion rule (see "gitopsify rules"; "*" for all) |
-| `--exclude-app` |  | drop these apps (globs) after grouping |
-| `--exclude-kind` |  | never migrate these kinds |
+| `--cluster-scoped` |  | cluster-scoped objects to migrate: auto, all or none |
+| `--disable-rule` |  | disable a built-in exclusion rule, or "*" for all. Run "gitopsify rules" to list them (repeatable) |
+| `--exclude-app` |  | skip these apps after grouping (globs, repeatable) |
+| `--exclude-kind` |  | skip these kinds (repeatable) |
 | `--exclude-namespace` |  | skip these namespaces (globs, repeatable) |
-| `--from-file` |  | read the source objects from YAML/JSON files or directories instead of a cluster, e.g. kubectl get -A -o yaml output ("-" for stdin; repeatable) |
-| `--include-managed` |  | also migrate objects already managed by Argo CD or Flux |
-| `--kind` |  | migrate only these kinds (Deployment, ingress.networking.k8s.io, svc...) |
+| `--from-file` |  | read the source objects from YAML or JSON files or directories instead of a cluster, e.g. the output of kubectl get -A -o yaml. Use "-" for stdin (repeatable) |
+| `--include-managed` |  | also migrate objects that Argo CD or Flux already manages |
+| `--kind` |  | migrate only these kinds, e.g. Deployment, ingress.networking.k8s.io or svc (repeatable) |
 | `-n`, `--namespace` |  | migrate only these namespaces (globs, repeatable) |
-| `--no-deps` |  | with --resource/--selector, don't pull in dependencies |
-| `-r`, `--resource` |  | migrate specific objects, plus what they need: kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
-| `-l`, `--selector` |  | migrate objects matching this label selector, plus what they need |
+| `--no-deps` |  | do not add dependencies when using --resource or --selector |
+| `-r`, `--resource` |  | migrate specific objects and their dependencies, as kind[.group]/[namespace/]name or helm/namespace/release (repeatable) |
+| `-l`, `--selector` |  | migrate objects that match this label selector, and their dependencies |
 
 **Helm**
 
 | Flag | Default | |
 |---|---|---|
-| `--artifacthub` |  | look up unknown chart repositories on Artifact Hub |
-| `--helm-mode` |  | Helm releases: auto, chart, vendor or manifests |
-| `--helm-repo` |  | repository of a chart: chart=https://... or chart=oci://... (repeatable) |
+| `--artifacthub` |  | search Artifact Hub for charts with an unknown repository |
+| `--helm-mode` |  | how to export Helm releases: auto, chart, vendor or manifests |
+| `--helm-repo` |  | repository of a chart, as chart=https://... or chart=oci://... (repeatable) |
 
 **Cleaning, grouping and ordering**
 
 | Flag | Default | |
 |---|---|---|
 | `--clean` |  | cleaning strategy: auto, managed-fields, heuristic or minimal |
-| `--depends-on` |  | make an app depend on others: app=dep1,dep2 (repeatable) |
-| `--group-by` |  | split objects into apps by namespace, label or single |
-| `--group-label` |  | label used with --group-by label (default app.kubernetes.io/part-of) |
-| `--no-order` |  | don't order apps (no sync waves or dependsOn) |
-| `--wave` |  | pin an app (glob) to a wave: app=N (repeatable) |
+| `--depends-on` |  | dependencies of an app, as app=dep1,dep2 (repeatable) |
+| `--group-by` |  | how to group objects into apps: namespace, label or single |
+| `--group-label` |  | label to use with --group-by label (default app.kubernetes.io/part-of) |
+| `--no-order` |  | do not order apps with sync waves or dependsOn |
+| `--wave` |  | wave of an app, as app=N (globs, repeatable) |
 
 **Environment transforms**
 
 | Flag | Default | |
 |---|---|---|
-| `--image-registry` |  | rewrite image prefixes: from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
-| `--ingress-class` |  | map IngressClasses: from=to (repeatable) |
-| `--namespace-map` |  | rename namespaces: from=to (repeatable) |
-| `--replace` |  | replace a string everywhere, also in Helm values: from=to (repeatable) |
-| `--storage-class` |  | map StorageClasses: from=to (repeatable) |
+| `--image-registry` |  | replace an image prefix, as from=to, e.g. test.azurecr.io=uat.azurecr.io (repeatable) |
+| `--ingress-class` |  | replace an IngressClass, as from=to (repeatable) |
+| `--namespace-map` |  | rename a namespace, as from=to (repeatable) |
+| `--replace` |  | replace a string in all objects and Helm values, as from=to (repeatable) |
+| `--storage-class` |  | replace a StorageClass, as from=to (repeatable) |
 
 
 ## gitopsify server
@@ -1478,14 +1562,15 @@ Usage: `gitopsify scan [flags]`
 Run the web UI and API as a server for a team.
 
 ```text
-Runs gitopsify's web UI and API for a team: people sign in with OpenID Connect
-(Dex, Keycloak, Okta, Entra ID, Google...), get roles per cluster from their
-groups, and every action lands in an audit log. Runs (scans and migrations)
-work in the background and are kept in the data directory.
+Run the web UI and API for several users. Users sign in with OpenID Connect
+(Dex, Keycloak, Okta, Entra ID, Google and others) and get roles per cluster
+from their groups. All actions are written to an audit log. Scans, migrations
+and exports run in the background and are stored in the data directory, or in
+PostgreSQL if it is configured.
 
-The configuration is a Server resource (--config, default
-/etc/gitopsify/server.yaml); docs/web-ui.md describes it, and the Helm chart in
-charts/gitopsify deploys it in a cluster.
+The server is configured with a Server resource, which is read from --config
+(default /etc/gitopsify/server.yaml). See docs/web-ui.md for the settings. To
+run the server in a cluster, use the Helm chart in charts/gitopsify.
 ```
 
 Usage: `gitopsify server [flags]`
@@ -1501,9 +1586,11 @@ Usage: `gitopsify server [flags]`
 Create an API token.
 
 ```text
-Prints a new API token and the spec.auth.tokens entry that admits it. The server
-stores only the token's SHA-256; keep the token itself in your CI's secrets and
-send it as "Authorization: Bearer <token>".
+Create an API token, and print it with the entry to add to spec.auth.tokens in
+the Server resource.
+
+The server only stores the SHA-256 hash of the token. Store the token itself as
+a secret in your CI system, and send it as "Authorization: Bearer <token>".
 ```
 
 Usage: `gitopsify server token [flags]`
@@ -1513,42 +1600,48 @@ Usage: `gitopsify server token [flags]`
 | Flag | Default | |
 |---|---|---|
 | `--cluster` |  | limit the token to these clusters (globs) |
-| `--name` | `automation` | the token's name, as the audit log shows it |
-| `--role` | `operator` | viewer, operator or admin |
+| `--name` | `automation` | name of the token, shown in the audit log |
+| `--role` | `operator` | role of the token: viewer, operator or admin |
 | `--tool` |  | limit the token to these tools (globs) |
 
 
 ## gitopsify skills
 
-Install the gitopsify skills for AI coding agents (Claude Code, Codex, Gemini CLI, Cursor, Copilot).
+Manage the gitopsify skills for AI coding agents.
 
 ```text
-gitopsify ships agent skills: playbooks an AI coding agent follows to run a
-migration with you, including the parts gitopsify leaves to people on purpose -
-creating the remote repository on GitHub, GitLab, Azure DevOps or Bitbucket,
-deploy keys, installing controllers, loading Secrets into a secret manager and
-verifying the result.
+Manage the skills that gitopsify includes for AI coding agents, such as Claude
+Code, Codex, Gemini CLI, Cursor and GitHub Copilot.
 
-The skills use the open Agent Skills format. Claude Code users can also install
-them as a plugin (/plugin marketplace add hayone1/gitopsify), and Gemini CLI
-users as an extension (gemini extensions install https://github.com/hayone1/gitopsify).
+An agent uses the skills to run a migration with you. They also cover steps that
+the CLI does not do, such as creating the remote repository on GitHub, GitLab,
+Azure DevOps or Bitbucket, adding deploy keys, installing controllers, loading
+Secrets into a secret manager and verifying the result.
+
+The skills use the Agent Skills format. You can also install them as a Claude
+Code plugin (/plugin marketplace add hayone1/gitopsify) or as a Gemini CLI
+extension (gemini extensions install https://github.com/hayone1/gitopsify).
 ```
 
 
 ## gitopsify skills install
 
-Install the skills for your AI coding agents.
+Install the skills for AI coding agents.
 
 ```text
-Copies every gitopsify skill into the skills directory of the chosen agents,
-replacing earlier versions of the gitopsify skills and leaving other skills
-alone. By default they go to your home directory for the agents most people
-use: ~/.agents/skills (Codex, Gemini CLI, Cursor, GitHub Copilot) and
-~/.claude/skills (Claude Code). --project installs into the current project
-instead, to share them through Git.
+Install all gitopsify skills to the skills directory of one or more agents.
+Earlier versions of the gitopsify skills are replaced. Other skills are not
+changed.
 
-Agents: agents (also codex, opencode, antigravity), claude, copilot, cursor,
-gemini, or all.
+By default, the skills are installed to these directories in your home
+directory:
+
+  ~/.agents/skills   Codex, Gemini CLI, Cursor and GitHub Copilot
+  ~/.claude/skills   Claude Code
+
+Use --project to install them to the current project, so that you can share them
+through Git. Use --agent to choose other agents: agents (the same as codex,
+opencode and antigravity), claude, copilot, cursor, gemini or all.
 ```
 
 Usage: `gitopsify skills install [flags]`
@@ -1563,10 +1656,10 @@ Usage: `gitopsify skills install [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--agent` |  | agents to install for: agents, claude, copilot, cursor, gemini, codex, opencode, antigravity or all (default agents,claude) |
-| `--dir` |  | install into this skills directory instead |
-| `--dry-run` |  | print where the skills would go |
-| `--project` |  | install into the current project instead of your home directory |
+| `--agent` |  | agents to install the skills for: agents, claude, copilot, cursor, gemini, codex, opencode, antigravity or all (default agents,claude) |
+| `--dir` |  | skills directory to install to |
+| `--dry-run` |  | print the directories that the skills would be installed to |
+| `--project` |  | install to the current project instead of your home directory |
 
 
 ## gitopsify skills list
@@ -1588,20 +1681,24 @@ Usage: `gitopsify skills show <skill> [flags]`
 Show the sync status of an environment's apps.
 
 ```text
-Reads the Argo CD Applications, or the Flux Kustomizations and HelmReleases, that
-gitopsify generated for an environment and reports their sync and health. Objects
-the generated repository declares but the cluster doesn't have yet are reported as
-Missing. Doesn't need the source cluster.
+Show the sync and health status of the apps that gitopsify generated for an
+environment. The status is read from the Argo CD Applications, or from the Flux
+Kustomizations and HelmReleases. Objects that are in the generated repository
+but not in the cluster are shown as Missing.
 
-Exits with status 1 when something isn't ready (or, with --wait, isn't ready in
-time).
+This command does not need access to the source cluster.
+
+The command exits with status 1 if something is not ready, or with --wait, if it
+is not ready before the timeout.
 ```
 
 Usage: `gitopsify status [flags]`
 
 ```sh
   gitopsify status --env uat
-  gitopsify status --env uat --wait --timeout 15m   # in CI, after bootstrap
+
+  # Wait for the apps in CI, after bootstrap
+  gitopsify status --env uat --wait --timeout 15m
 ```
 
 **Flags**
@@ -1609,32 +1706,32 @@ Usage: `gitopsify status [flags]`
 | Flag | Default | |
 |---|---|---|
 | `--format` | `table` | output format: table, json or yaml |
-| `-o`, `--output` |  | directory of the generated repository (default from the configuration) |
-| `--timeout` | `15m0s` | how long --wait waits |
-| `--wait` |  | wait until everything is synced and healthy |
-| `--wait-for` | `healthy` | what --wait waits for: healthy, or synced (Argo CD applied everything, health aside) |
+| `-o`, `--output` |  | directory of the generated repository (default: the output directory in the configuration) |
+| `--timeout` | `15m0s` | maximum time to wait with --wait |
+| `--wait` |  | wait until all apps are synced and healthy |
+| `--wait-for` | `healthy` | status to wait for with --wait: healthy, or synced (Argo CD applied everything, health is not checked) |
 
 **Target cluster access**
 
 | Flag | Default | |
 |---|---|---|
-| `--env` |  | environment to act on: name or name=kube-context (default: the first one) |
-| `--target-as` |  | impersonate this user on the target cluster |
-| `--target-as-group` |  | impersonate this group on the target cluster (repeatable) |
-| `--target-as-uid` |  | impersonate this UID on the target cluster |
-| `--target-certificate-authority` |  | CA file (PEM) the target cluster's API server certificate is checked against |
+| `--env` |  | environment to use, as name or name=context (default: the first environment) |
+| `--target-as` |  | user to impersonate on the target cluster |
+| `--target-as-group` |  | group to impersonate on the target cluster (repeatable) |
+| `--target-as-uid` |  | UID to impersonate on the target cluster |
+| `--target-certificate-authority` |  | CA file (PEM) to verify the API server certificate of the target cluster |
 | `--target-client-certificate` |  | client certificate file (PEM) for the target cluster |
 | `--target-client-key` |  | client key file (PEM) for the target cluster |
 | `--target-context` |  | kubeconfig context of the target cluster (default: the current context) |
-| `--target-in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the target cluster |
-| `--target-insecure-skip-tls-verify` |  | don't verify the target cluster's API server certificate (test clusters only) |
-| `--target-kubeconfig` |  | kubeconfig of the target cluster (several files separated like in KUBECONFIG) |
-| `--target-proxy-url` |  | http(s) or socks5 proxy for the target cluster's API server |
-| `--target-request-timeout` |  | timeout of each API request to the target cluster, e.g. 30s |
-| `--target-server` |  | API server URL of the target cluster, overriding the kubeconfig's |
-| `--target-tls-server-name` |  | server name to verify the target cluster's API server certificate against |
-| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN); never written to files |
-| `--target-token-file` |  | file with a bearer token for the target cluster |
+| `--target-in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the target cluster |
+| `--target-insecure-skip-tls-verify` |  | do not verify the API server certificate of the target cluster. Only use this for test clusters |
+| `--target-kubeconfig` |  | kubeconfig of the target cluster, or several files separated like in $KUBECONFIG |
+| `--target-proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the target cluster |
+| `--target-request-timeout` |  | timeout for each API request to the target cluster, e.g. 30s |
+| `--target-server` |  | API server URL of the target cluster. Overrides the kubeconfig |
+| `--target-tls-server-name` |  | server name to expect in the API server certificate of the target cluster |
+| `--target-token` |  | bearer token for the target cluster (or $GITOPSIFY_TARGET_TOKEN). It is never written to files |
+| `--target-token-file` |  | file that contains a bearer token for the target cluster |
 
 
 ## gitopsify ui
@@ -1642,12 +1739,11 @@ Usage: `gitopsify status [flags]`
 Run the web UI on your machine.
 
 ```text
-Starts the web UI on localhost for you alone and opens it in the browser. It uses
-the clusters of your kubeconfig, as the CLI does, and keeps its runs in
---data-dir.
+Start the web UI on localhost and open it in the browser. It uses the clusters
+in your kubeconfig, like the CLI, and stores its runs in --data-dir.
 
-For a shared, multi-user server with single sign-on, roles and an audit log,
-run gitopsify server (or the Helm chart) instead.
+To run a shared server for several users with single sign-on, roles and an audit
+log, use "gitopsify server" or the Helm chart.
 ```
 
 Usage: `gitopsify ui [flags]`
@@ -1661,9 +1757,9 @@ Usage: `gitopsify ui [flags]`
 
 | Flag | Default | |
 |---|---|---|
-| `--data-dir` |  | where runs are kept (default: the user cache directory) |
-| `--kubeconfig` |  | kubeconfig whose contexts the UI offers (default: KUBECONFIG or ~/.kube/config) |
-| `--listen` | `127.0.0.1:0` | address to listen on (localhost only; port 0 picks a free one) |
+| `--data-dir` |  | directory to store runs in (default: a directory in the user cache directory) |
+| `--kubeconfig` |  | kubeconfig with the contexts to show in the UI (default: $KUBECONFIG or ~/.kube/config) |
+| `--listen` | `127.0.0.1:0` | address to listen on. Must be on localhost. Port 0 selects a free port |
 | `--no-browser` |  | print the address instead of opening the browser |
 
 
@@ -1679,9 +1775,10 @@ Usage: `gitopsify version [flags]`
 Show the signed-in user and their roles.
 
 ```text
-Asks the current gitopsify server (or --remote) who you are signed in as and
-which roles you have on its clusters and tools. --all lists the saved sign-ins
-instead, without asking any server.
+Show the user that you are signed in as, and your roles on the clusters and
+tools of the server. The current server is used unless you set --remote.
+
+Use --all to list the saved sign-ins. This does not contact any server.
 ```
 
 Usage: `gitopsify whoami [flags]`
@@ -1692,7 +1789,7 @@ Usage: `gitopsify whoami [flags]`
 |---|---|---|
 | `--all` |  | list the saved sign-ins |
 | `--format` | `table` | output format: table, json or yaml |
-| `--remote` |  | gitopsify server: a name from gitopsify login, or an address (default: the current one, or $GITOPSIFY_REMOTE) |
+| `--remote` |  | name or address of the gitopsify server (default: the current server from gitopsify login, or $GITOPSIFY_REMOTE) |
 
 
 ## Global flags
@@ -1701,28 +1798,28 @@ Every command accepts these.
 
 | Flag | Default | |
 |---|---|---|
-| `-c`, `--config` |  | configuration file (default ./gitopsify.yaml when it exists) |
-| `--no-color` |  | disable colors (also honors NO_COLOR) |
-| `--no-input` |  | never prompt; fail instead where a prompt would be needed |
+| `-c`, `--config` |  | configuration file (default ./gitopsify.yaml if it exists) |
+| `--no-color` |  | disable colors. You can also set $NO_COLOR |
+| `--no-input` |  | disable prompts, and fail if input is needed |
 | `-q`, `--quiet` |  | only print results and errors |
 
 **Source cluster access** (see [authentication](authentication.md))
 
 | Flag | Default | |
 |---|---|---|
-| `--as` |  | impersonate this user on the source cluster |
-| `--as-group` |  | impersonate this group on the source cluster (repeatable) |
-| `--as-uid` |  | impersonate this UID on the source cluster |
-| `--certificate-authority` |  | CA file (PEM) the source cluster's API server certificate is checked against |
+| `--as` |  | user to impersonate on the source cluster |
+| `--as-group` |  | group to impersonate on the source cluster (repeatable) |
+| `--as-uid` |  | UID to impersonate on the source cluster |
+| `--certificate-authority` |  | CA file (PEM) to verify the API server certificate of the source cluster |
 | `--client-certificate` |  | client certificate file (PEM) for the source cluster |
 | `--client-key` |  | client key file (PEM) for the source cluster |
 | `--context` |  | kubeconfig context of the source cluster (default: the current context) |
-| `--in-cluster` |  | use the ServiceAccount of the pod gitopsify runs in for the source cluster |
-| `--insecure-skip-tls-verify` |  | don't verify the source cluster's API server certificate (test clusters only) |
-| `--kubeconfig` |  | kubeconfig of the source cluster (several files separated like in KUBECONFIG) |
-| `--proxy-url` |  | http(s) or socks5 proxy for the source cluster's API server |
-| `--request-timeout` |  | timeout of each API request to the source cluster, e.g. 30s |
-| `--server` |  | API server URL of the source cluster, overriding the kubeconfig's |
-| `--tls-server-name` |  | server name to verify the source cluster's API server certificate against |
-| `--token` |  | bearer token for the source cluster (or $GITOPSIFY_TOKEN); never written to files |
-| `--token-file` |  | file with a bearer token for the source cluster |
+| `--in-cluster` |  | use the ServiceAccount of the pod that gitopsify runs in to connect to the source cluster |
+| `--insecure-skip-tls-verify` |  | do not verify the API server certificate of the source cluster. Only use this for test clusters |
+| `--kubeconfig` |  | kubeconfig of the source cluster, or several files separated like in $KUBECONFIG |
+| `--proxy-url` |  | HTTP, HTTPS or SOCKS5 proxy for the API server of the source cluster |
+| `--request-timeout` |  | timeout for each API request to the source cluster, e.g. 30s |
+| `--server` |  | API server URL of the source cluster. Overrides the kubeconfig |
+| `--tls-server-name` |  | server name to expect in the API server certificate of the source cluster |
+| `--token` |  | bearer token for the source cluster (or $GITOPSIFY_TOKEN). It is never written to files |
+| `--token-file` |  | file that contains a bearer token for the source cluster |

@@ -1,36 +1,40 @@
 ---
 name: gitopsify-migrate
-description: Move what runs in a Kubernetes cluster into a GitOps repository for Argo CD, Flux or plain Kustomize with the gitopsify CLI, end to end. Use when someone wants to gitopsify a cluster, put ClickOps or helm-installed apps into Git, copy an environment (test to uat or prod), rebuild a cluster from Git, or have Argo CD or Flux take over a running cluster. Covers the work around the CLI too - choosing the setup, creating and pushing the Git repository, preparing the target cluster, Secrets, bootstrap and verification.
+description: Migrate a running Kubernetes cluster to a GitOps repository for Argo CD, Flux or plain Kustomize with the gitopsify CLI, from start to finish. Use when someone wants to gitopsify a cluster, put ClickOps or helm-installed apps into Git, copy an environment (test to uat or prod), rebuild a cluster from Git, or have Argo CD or Flux take over a running cluster. Also covers the steps around the CLI, such as choosing the setup, creating and pushing the Git repository, preparing the target cluster, Secrets, bootstrap and verification.
 ---
 
 # Migrate a cluster to GitOps with gitopsify
 
-gitopsify reads a running cluster and writes a GitOps repository: clean
-manifests, Helm releases kept as charts, ordered apps, Secrets kept out of Git
-in plain text, and Argo CD or Flux configuration. It can also check the target
-cluster, preview the first sync and install Argo CD or Flux.
+gitopsify reads a running cluster and writes a GitOps repository. The repository
+contains cleaned manifests, Helm releases as charts, apps in the right order, and
+Argo CD or Flux configuration. Secrets are not written to Git in plain text. gitopsify
+can also check the target cluster, show what the first sync will change, and install
+Argo CD or Flux.
 
-You drive the migration with the person. The CLI does the deterministic work;
-you do what needs judgement, credentials or other tools: deciding the setup,
-creating the remote repository, installing prerequisites, handling Secrets,
-reviewing the report and verifying the result.
+You run the migration together with the person. The CLI reads the cluster and
+generates the files. You do the steps that need a decision, credentials or other
+tools. These are choosing the setup, creating the remote repository, installing
+prerequisites, handling Secrets, reviewing the report and verifying the result.
+
+To export Grafana or another tool outside Kubernetes, use the `gitopsify-export`
+skill.
 
 ## Ground rules
 
-- **Read before you write.** `scan`, `generate`, `check`, `diff`, `status` and
+- Ask before every change. `scan`, `generate`, `check`, `diff`, `status` and
   `doctor` never change a cluster. `bootstrap`, `migrate`, `adopt`, `kubectl
-  apply` and anything that creates repositories or keys do: say exactly what
+  apply` and anything that creates repositories or keys make changes. Say exactly what
   will change and get a clear yes first, every time.
-- **Never touch the source cluster.** gitopsify only reads it. Don't "clean
-  up" the source; it is the rollback.
-- **Secrets stay secret.** Never print Secret values, never paste them into
-  chat, never commit `.secrets/` or a plain Secret. Prefer sealing or a secret
-  manager; delete local copies when done.
-- **Least privilege.** Read-only access to the source; deploy keys or
-  read-only tokens scoped to one repository for the GitOps tool.
-- **One environment at a time**, starting with the least important one.
-- When a step needs something only the person can provide (a login, an
-  approval, a password manager), stop and ask; don't work around it.
+- Never change the source cluster. gitopsify only reads it. Don't "clean up" the
+  source, because it is the rollback.
+- Never print Secret values, never paste them into chat, and never commit `.secrets/`
+  or a plain Secret. Use sealing or a secret manager if possible, and delete local
+  copies when you are done.
+- Use the least privilege. gitopsify needs read-only access to the source. The GitOps
+  tool needs a deploy key or read-only token for a single repository.
+- Migrate one environment at a time, and start with the least important one.
+- When a step needs something that only the person can provide, such as a login, an
+  approval or a password manager, stop and ask. Don't work around it.
 
 ## 1. Make sure the tools are there
 
@@ -38,31 +42,39 @@ reviewing the report and verifying the result.
 gitopsify version || curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh
 ```
 
-`git` is needed for pushing; `helm` makes `diff` exact for Helm apps;
-`kubectl` runs the plain apply script; `sops`/`age` or `kubeseal` only for
-those Secret strategies.
+These tools are used for some steps:
+
+- `git` to push the repository
+- `helm` to render Helm apps, so that `diff` is exact for them
+- `kubectl` to run the plain apply script
+- `sops` and `age`, or `kubeseal`, only for those Secret strategies
 
 ## 2. Agree on the setup
 
-Ask only what you can't find out, in one short round, and offer the
-recommendation. Look things up first: `kubectl config get-contexts`, `kubectl
-get ns`, `helm list -A`, whether Argo CD (`kubectl get ns argocd`) or Flux
-(`kubectl get ns flux-system`) already runs in the target, which Git host the
-team uses (`git remote -v` in their other repos).
+Look up what you can first:
+
+- The clusters and what runs in them, with `kubectl config get-contexts`,
+  `kubectl get ns` and `helm list -A`
+- Whether Argo CD (`kubectl get ns argocd`) or Flux (`kubectl get ns flux-system`)
+  already runs in the target
+- Which Git host the team uses, with `git remote -v` in their other repositories
+
+Only ask what you can't find out. Ask it in one short round and include your
+recommendation.
 
 | Decision | Recommended | Alternatives and when |
 |---|---|---|
-| What to migrate | The namespaces of one team or product (`-n shop -n payments`) | The whole cluster (DR, rebuilds); one app and what it needs (`-r deployment/shop/web`); a label (`-l app.kubernetes.io/part-of=shop`) |
-| New cluster or takeover | New environment (uat/prod built from Git) | In-place takeover of the same cluster: see the `gitopsify-takeover` skill |
-| GitOps tool | The one the team already runs; otherwise Argo CD for teams who want a UI, Flux for platform teams who prefer Git and CLI | `--tool none`: clean Kustomize apps for any other tool (Rancher Fleet, Config Sync, their own pipelines) |
-| Argo CD pattern | `app-of-apps` | `applicationset` (many similar apps, central control), `single` (tiny clusters) |
-| Environments and layout | `folder-per-env`: one repository, `apps/<app>/base` + `envs/<env>` | `repo-per-env` when environments have different owners or access rules |
-| Secrets | `sealed-secrets` (works everywhere, no external service) | `external-secrets` when a cloud secret manager or Vault exists; `sops` with Flux teams that already use age/KMS; `local` to create them by hand; `skip` to recreate them yourself. See the `gitopsify-secrets` skill |
-| Git hosting | Wherever the team's code lives, private repository | Any host; the `gitopsify-git-remote` skill covers GitHub, GitLab, Azure DevOps, Bitbucket, Gitea/Forgejo and CodeCommit |
+| What to migrate | The namespaces of one team or product (`-n shop -n payments`) | The whole cluster, for disaster recovery or rebuilds. One app and what it needs (`-r deployment/shop/web`). Objects with a label (`-l app.kubernetes.io/part-of=shop`) |
+| New cluster or takeover | New environment (uat or prod built from Git) | In-place takeover of the same cluster. See the `gitopsify-takeover` skill |
+| GitOps tool | The one the team already runs. Otherwise, Argo CD for teams who want a UI, or Flux for platform teams who prefer Git and the CLI | `--tool none` writes Kustomize apps for any other tool (Rancher Fleet, Config Sync, their own pipelines) |
+| Argo CD pattern | `app-of-apps` | `applicationset` for many similar apps with central control, `single` for very small clusters |
+| Environments and layout | `folder-per-env`, which uses one repository with `apps/<app>/base` and `envs/<env>` | `repo-per-env` when environments have different owners or access rules |
+| Secrets | `sealed-secrets`, which works everywhere and needs no external service | `external-secrets` when a cloud secret manager or Vault exists, `sops` for Flux teams that already use age or KMS, `local` to create them by hand, `skip` to recreate them yourself. See the `gitopsify-secrets` skill |
+| Git hosting | A private repository on the host that the team uses for code | Any other host. The `gitopsify-git-remote` skill covers GitHub, GitLab, Azure DevOps, Bitbucket, Gitea/Forgejo and CodeCommit |
 
-Also ask what differs per environment: hostnames, image registries, storage
-and ingress classes, replica counts, cloud identities. Each becomes a
-transform (see [references/config-recipes.md](references/config-recipes.md)).
+Also ask what is different in each environment, such as hostnames, image registries,
+storage and ingress classes, replica counts and cloud identities. Add a transform for
+each difference. See [references/config-recipes.md](references/config-recipes.md).
 
 ## 3. Check access
 
@@ -70,15 +82,15 @@ transform (see [references/config-recipes.md](references/config-recipes.md)).
 gitopsify doctor --context <source> --env uat=<target-context> --tool argocd --repo-url <url>
 ```
 
-Fix every ✗ before going on. Connection and permission problems are covered by
-the `gitopsify-cluster-access` skill. A missing remote repository is expected
-at this point; it is created in step 6.
+Fix every ✗ before you continue. For connection and permission problems, use the
+`gitopsify-cluster-access` skill. The remote repository can be missing at this point.
+It is created in step 6.
 
 ## 4. Describe the migration
 
-Write `gitopsify.yaml` in a working directory (not inside the output), either
-with `gitopsify init --no-input <flags>` or by hand. It is the record of every
-decision and makes the run repeatable; show it to the person.
+Create `gitopsify.yaml` in a working directory, outside of the output directory. Use
+`gitopsify init --no-input <flags>` or write it by hand. The file records every
+decision, so that you can repeat the run. Show it to the person.
 
 ```yaml
 apiVersion: gitopsify.io/v1alpha1
@@ -108,17 +120,18 @@ gitopsify scan --format yaml > scan.yaml   # for a closer look
 
 Go through the result with the person:
 
-- **Apps and waves**: does the grouping match how they think of their apps?
-  Adjust with `grouping` and `ordering` (`--wave`, `--depends-on`).
-- **Helm releases**: each should show a repository. When it says `vendor` or
-  `manifests`, find the chart's real repository (the chart's `home`/`sources`,
-  Artifact Hub, the team's docs) and set `helm.repositories.<chart>`.
-- **Exclusions**: every excluded object has a rule and a reason. Explain any
-  that surprise them; switch a rule off only for a reason.
-- **Warnings**: drifted Helm objects, values that look like credentials,
-  references to missing objects, workloads pinned to nodes.
+- Apps and waves. Ask whether the grouping matches how they think of their apps. Change
+  it with `grouping` and `ordering` (`--wave`, `--depends-on`).
+- Helm releases. Each release should show a repository. If it shows `vendor` or
+  `manifests`, find the real repository of the chart and set
+  `helm.repositories.<chart>`. Look at `home` and `sources` in the chart, Artifact Hub
+  and the team's docs.
+- Excluded objects. Each one has a rule and a reason. Explain the ones that the person
+  doesn't expect. Only disable a rule if there is a reason to.
+- Warnings. These include Helm objects with drift, values that look like credentials,
+  references to missing objects, and workloads pinned to nodes.
 
-Repeat until it looks right. Changing `gitopsify.yaml` and re-running is cheap.
+Change `gitopsify.yaml` and scan again until the result looks right.
 
 ## 6. Generate and review
 
@@ -126,17 +139,20 @@ Repeat until it looks right. Changing `gitopsify.yaml` and re-running is cheap.
 gitopsify generate
 ```
 
-Read `<output>/MIGRATION_REPORT.md` completely and work through it with
-[references/report-warnings.md](references/report-warnings.md). Fix what the
-configuration can fix, and turn the rest into a short, explicit list of manual
-tasks for the person. Skim a few generated apps to confirm they look like
-something a person would have written.
+Read all of `<output>/MIGRATION_REPORT.md` and work through it with
+[references/report-warnings.md](references/report-warnings.md). Fix what you can in
+the configuration, and write a short and specific list of manual tasks for the person
+for the rest. Look at a few generated apps to check that they are readable and look
+right.
 
-Then create the remote repository and push (gitopsify only pushes to a remote
-that exists, with the user's own Git credentials). Follow the
-`gitopsify-git-remote` skill: create the repository on their host, push with
-`gitopsify generate --push` or `git push`, protect the default branch, and
-create a read-only credential for the GitOps tool.
+Then create the remote repository and push to it. gitopsify only pushes to a remote
+that exists, and uses the user's own Git credentials. Use the `gitopsify-git-remote`
+skill to:
+
+1. Create the repository on their host.
+2. Push with `gitopsify generate --push` or `git push`.
+3. Protect the default branch.
+4. Create a read-only credential for the GitOps tool.
 
 ## 7. Prepare the target
 
@@ -145,16 +161,16 @@ gitopsify check --env uat
 gitopsify diff --env uat
 ```
 
-`check` errors must be fixed first. Typical work for you here, each with the
-person's go-ahead:
+Fix the errors from `check` first. You often have to do the following. Get the
+person's go-ahead for each one:
 
-- install what the report says is missing: an operator whose CRDs the apps
-  need, an ingress controller, a CSI driver, the sealed-secrets controller or
-  External Secrets Operator;
-- map StorageClasses and IngressClasses that don't exist there
-  (`--storage-class standard=gp3`) or create them;
-- create the Secrets the report lists (the `gitopsify-secrets` skill);
-- for a takeover, make `diff` show only changes everyone expects.
+- Install what the report lists as missing. This can be an operator with CRDs that the
+  apps need, an ingress controller, a CSI driver, the sealed-secrets controller or
+  External Secrets Operator.
+- Map StorageClasses and IngressClasses that don't exist in the target
+  (`--storage-class standard=gp3`), or create them.
+- Create the Secrets that the report lists, using the `gitopsify-secrets` skill.
+- For a takeover, make sure that `diff` only shows changes that everyone expects.
 
 ## 8. Hand over to Argo CD or Flux
 
@@ -165,12 +181,12 @@ gitopsify bootstrap --env uat --ssh-key deploy-key --known-hosts known_hosts --w
 # or: --git-token "$TOKEN" for HTTPS
 ```
 
-If the organization already runs Argo CD or Flux, don't install a second one:
-register the repository with the existing installation and apply only the
-root object (`argocd/<env>/root.yaml`, or the `clusters/<env>/flux-system`
-Kustomization) after the person agrees. For a hub Argo CD managing other
-clusters, register the cluster (`argocd cluster add`) and set
-`environments[].cluster.name` before generating.
+If the organization already runs Argo CD or Flux, don't install a second one. Add the
+repository to the existing installation. After the person agrees, apply only the root
+object (`argocd/<env>/root.yaml`, or the `clusters/<env>/flux-system` Kustomization).
+
+If a hub Argo CD manages other clusters, register the cluster with `argocd cluster
+add` and set `environments[].cluster.name` before you generate.
 
 ## 9. Verify
 
@@ -179,47 +195,48 @@ gitopsify status --env uat --wait
 kubectl --context uat get pods -A | grep -v Running
 ```
 
-Then check what users would notice: ingress hostnames answer, jobs ran,
-volumes bound. Compare replica counts and images with the source. When
-something doesn't sync, use the `gitopsify-troubleshoot` skill.
+Then check that the ingress hostnames respond, jobs have run and volumes are bound.
+Compare the replica counts and images with the source. If something doesn't sync, use
+the `gitopsify-troubleshoot` skill.
 
 ## 10. Finish
 
 - Commit `MIGRATION_REPORT.md` and the configuration with the repository, and
   open a pull request (or write a summary) that lists the manual tasks left.
-- Delete `.secrets/` and any key files from disk once they are loaded;
-  rotate credentials that passed through a laptop.
-- Suggest a guardrail: CI that builds every Kustomization, and
-  `gitopsify diff --env <env> --exit-code` on a schedule to catch drift.
-- Next environment: add it to `environments`, regenerate, repeat 7-9.
+- Delete `.secrets/` and any key files from disk after they are loaded. Rotate
+  credentials that were copied to a laptop.
+- Suggest a CI job that builds every Kustomization, and a scheduled
+  `gitopsify diff --env <env> --exit-code` to detect drift.
+- For the next environment, add it to `environments`, generate again and repeat steps
+  7 to 9.
 
 ## What gitopsify leaves to you on purpose
 
 | Task | Why not the CLI | How |
 |---|---|---|
-| Create the remote repository, protect branches, add deploy keys | Every host differs, and it needs org permissions | `gitopsify-git-remote` skill |
-| Install operators, CSI drivers, ingress controllers in the target | Platform choices, often owned by another team | Their Helm charts or the platform's add-on mechanism |
-| Load Secret values into Vault or a cloud secret manager | Needs secret-manager credentials gitopsify never holds | `gitopsify-secrets` skill |
-| Copy persistent volume data and images | Out of scope: data moves with pv-migrate, `crane transfer-pvc` or Velero, images with registry replication | Plan it with the person; do it before cutover |
-| DNS, certificates, load balancer IPs, firewall rules | Outside Kubernetes | Note them as cutover tasks |
-| Enable pruning after a takeover | A judgement call once the first syncs are proven | `gitopsify-takeover` skill |
+| Create the remote repository, protect branches, add deploy keys | Each host is different, and it needs organization permissions | `gitopsify-git-remote` skill |
+| Install operators, CSI drivers, ingress controllers in the target | This depends on the platform and is often managed by another team | Their Helm charts or the platform's add-on mechanism |
+| Load Secret values into Vault or a cloud secret manager | It needs credentials for the secret manager, which gitopsify never has | `gitopsify-secrets` skill |
+| Copy persistent volume data and images | gitopsify doesn't copy data | Use pv-migrate, `crane transfer-pvc` or Velero for volumes, and registry replication for images. Plan it with the person and do it before the cutover |
+| DNS, certificates, load balancer IPs, firewall rules | These are outside Kubernetes | List them as cutover tasks |
+| Enable pruning after a takeover | The person decides this after the first syncs have worked | `gitopsify-takeover` skill |
 
 ## Commands
 
 | Command | Use |
 |---|---|
-| `gitopsify doctor` | Can everything be reached, with enough permissions? |
-| `gitopsify init` | Write `gitopsify.yaml` |
-| `gitopsify scan` | What would be migrated, and what is left out and why |
-| `gitopsify rules` | The built-in exclusion rules |
-| `gitopsify generate [--push]` | Write (and push) the repository |
-| `gitopsify check --env E` | Preflight the target |
-| `gitopsify diff --env E [--exit-code]` | What the first sync would change |
-| `gitopsify adopt --env E` | Retire Helm release records before a takeover |
+| `gitopsify doctor` | Check that everything can be reached with enough permissions |
+| `gitopsify init` | Create `gitopsify.yaml` |
+| `gitopsify scan` | List what would be migrated, and what is skipped and why |
+| `gitopsify rules` | List the built-in exclusion rules |
+| `gitopsify generate [--push]` | Generate (and push) the repository |
+| `gitopsify check --env E` | Check that the target is ready |
+| `gitopsify diff --env E [--exit-code]` | Show what the first sync would change |
+| `gitopsify adopt --env E` | Back up Helm release records before a takeover, and delete them with `--helm-records backup-delete` |
 | `gitopsify bootstrap --env E [--wait]` | Install Argo CD or Flux and apply the root object |
-| `gitopsify status --env E [--wait]` | Sync and health of every app |
-| `gitopsify migrate` | generate, push, check and bootstrap in one go, for repeat runs |
+| `gitopsify status --env E [--wait]` | Show the sync and health status of all apps |
+| `gitopsify migrate` | Run generate, push, check and bootstrap in one command, for repeated runs |
 
-Every command reads `./gitopsify.yaml`, accepts `--help`, and takes
-`--no-input` for unattended use. The full documentation is at
+Every command reads `./gitopsify.yaml` and accepts `--help`. Use `--no-input` to run
+without prompts. The full documentation is at
 https://github.com/hayone1/gitopsify/tree/main/docs.

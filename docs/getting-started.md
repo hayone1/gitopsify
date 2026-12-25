@@ -6,8 +6,8 @@ In this guide you will migrate a `test` cluster that was set up by hand to a new
 gitopsify only reads from the source cluster. The target cluster is not changed
 until step 7.
 
-To use Flux instead of Argo CD, replace `--tool argocd` with `--tool flux`. The
-other steps are the same.
+To use Flux instead of Argo CD, set `output.tool` to `flux` in step 2. The other
+steps are the same.
 
 ## 1. Install and check access
 
@@ -54,8 +54,8 @@ spec:
         - {type: replace, from: test.acme.io, to: uat.acme.io}
 ```
 
-Every command reads `gitopsify.yaml` from the current directory, and flags
-override it. [Configuration](configuration.md) lists every field.
+Every command reads `gitopsify.yaml` from the current directory. Flags override the
+settings in the file. See [Configuration](configuration.md) for a list of all fields.
 
 ## 3. Scan the cluster
 
@@ -65,14 +65,15 @@ gitopsify scan --show-excluded
 
 `scan` reads the cluster and shows:
 
-- **Apps**: the units Argo CD will sync, one per namespace and one per Helm
-  release by default, with their sync wave.
-- **Helm releases**: the chart, version, and where the chart is pulled from.
-- **Excluded objects**: everything left out, with the rule and the reason.
-  Pods owned by ReplicaSets, `kube-system`, finished Jobs, the default
-  ServiceAccount and so on. `gitopsify rules` explains each rule.
-- **Warnings**: things to look at, such as an object someone edited after
-  `helm install`, or a workload pinned to a node that won't exist in `uat`.
+- The apps that Argo CD will sync, with their sync wave. By default, there is one app for
+  each namespace and one for each Helm release.
+- The Helm releases, with their chart, version and the repository the chart is pulled
+  from.
+- The excluded objects, with the rule that excluded them and the reason. Examples are pods
+  owned by ReplicaSets, everything in `kube-system`, finished Jobs and the default
+  ServiceAccounts. Run `gitopsify rules` for a description of each rule.
+- Warnings about things you should check, such as an object that was edited after
+  `helm install`, or a workload that is pinned to a node that does not exist in `uat`.
 
 Adjust `gitopsify.yaml` and scan again until you are happy with the result. See
 [Concepts](concepts.md) for how gitopsify decides what to include.
@@ -83,7 +84,7 @@ Adjust `gitopsify.yaml` and scan again until you are happy with the result. See
 gitopsify generate
 ```
 
-This writes `./gitops`:
+This writes the repository to `./gitops`:
 
 ```text
 gitops/
@@ -115,9 +116,9 @@ gitopsify generate --push
 ```
 
 gitopsify uses your own Git credentials to push. You need to create the
-repository, branch protection and a read-only deploy key yourself. The `gitopsify-git-remote`
-[agent skill](ai-agents.md) has the commands for GitHub, GitLab, Azure DevOps,
-Bitbucket and others.
+repository, branch protection and a read-only token or deploy key for Argo CD yourself.
+The `gitopsify-git-remote` [agent skill](ai-agents.md) has the commands for GitHub,
+GitLab, Azure DevOps, Bitbucket and others.
 
 ## 6. Check the target cluster
 
@@ -131,20 +132,25 @@ Secret controllers that the apps need, and lists objects that already exist. Fix
 errors before you continue.
 
 `diff` dry-runs every object against `uat` and shows what the first sync would
-create or change. On a new cluster it is mostly `+`; on a cluster that already
-runs these apps it should be nearly empty.
+create or change. On a new cluster, most lines start with `+`. On a cluster that already
+runs these apps, the diff should be almost empty.
 
 ## 7. Install Argo CD
 
+Set `GITHUB_TOKEN` to the read-only token from step 5, then run:
+
 ```sh
-gitopsify bootstrap --env uat --ssh-key deploy-key --known-hosts known_hosts --wait
+gitopsify bootstrap --env uat --git-token "$GITHUB_TOKEN" --wait
 ```
 
-This installs the pinned Argo CD version in `uat`, registers your repository
-with the key, applies `argocd/uat/root.yaml` and waits until every Application
-is synced and healthy. For an HTTPS repository use `--git-token` instead of
-`--ssh-key`. If your organization already runs Argo CD, skip `bootstrap` and
-apply `root.yaml` to it yourself.
+This command installs the pinned Argo CD version in `uat`, adds your repository with the
+token, and applies `argocd/uat/root.yaml`. It then waits until every Application is synced
+and healthy.
+
+For an SSH repository URL, use `--ssh-key` and `--known-hosts` instead of `--git-token`.
+
+If your organization already runs Argo CD, skip `bootstrap` and apply `root.yaml` to it
+yourself.
 
 ## 8. Check the status
 
@@ -162,5 +168,5 @@ From now on you make changes in Git. To add a `prod` cluster, add it to
 - `gitopsify generate -i` lets you pick apps from a list.
 - `--tool none` generates Kustomize apps and an `apply-<env>.sh` script, for use with
   other deployment tools.
-- `gitopsify scan --from-file dump.yaml` works on `kubectl get -A -o yaml`
-  output when you can't reach the cluster.
+- If you do not have access to the cluster, you can scan the output of
+  `kubectl get -A -o yaml` with `gitopsify scan --from-file dump.yaml`.
