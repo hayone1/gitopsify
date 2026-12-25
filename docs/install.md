@@ -17,7 +17,7 @@ write there, otherwise in `~/.local/bin` (it tells you if that isn't on your
 Options, as environment variables or arguments:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.2.0 sh
+curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.3.0-rc.1 sh
 curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh -s -- --dir ~/bin
 ```
 
@@ -50,13 +50,27 @@ completions included:
 
 ```sh
 # Debian, Ubuntu
-curl -fsSLO https://github.com/hayone1/gitopsify/releases/download/v0.1.0/gitopsify_0.1.0_linux_amd64.deb
-sudo dpkg -i gitopsify_0.1.0_linux_amd64.deb
+curl -fsSLO https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.1/gitopsify_0.3.0-rc.1_linux_amd64.deb
+sudo dpkg -i gitopsify_0.3.0-rc.1_linux_amd64.deb
 # Fedora, RHEL
-sudo rpm -i https://github.com/hayone1/gitopsify/releases/download/v0.1.0/gitopsify_0.1.0_linux_amd64.rpm
+sudo rpm -i https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.1/gitopsify_0.3.0-rc.1_linux_amd64.rpm
 ```
 
 Homebrew, Scoop and winget packages are planned.
+
+## Checking where a download came from
+
+From v0.3.0, every archive and package, the image and the Helm chart carry a
+signed record of the workflow and commit that built them. With the
+[GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify gitopsify_0.3.0-rc.1_linux_amd64.tar.gz --repo hayone1/gitopsify
+gh attestation verify oci://ghcr.io/hayone1/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
+gh attestation verify oci://ghcr.io/hayone1/charts/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
+```
+
+Each archive and package also has an SBOM (`<file>.sbom.json`, SPDX).
 
 ## Docker
 
@@ -66,7 +80,7 @@ docker run --rm -v ~/.kube:/home/gitopsify/.kube:ro -v "$PWD:/work" hayone/gitop
 
 Images for `linux/amd64` and `linux/arm64` are on Docker Hub
 (`hayone/gitopsify`) and GHCR (`ghcr.io/hayone1/gitopsify`), tagged with the
-version (`0.1.1`, `0.1`). They include `git`, `ssh`, `helm` and `kubectl`, run
+version (`0.3.0`, `0.3`). They include `git`, `ssh`, `helm` and `kubectl`, run
 as a non-root user and work in `/work`. Kubeconfigs that run credential
 plugins (`aws`, `gke-gcloud-auth-plugin`, `kubelogin`) need those in the image:
 build on top of it, or pass a token with `GITOPSIFY_TOKEN`.

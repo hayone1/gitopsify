@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews pull requests (docs/development.md, "Reviews"). Its
+# comments are advice: it approves nothing and blocks nothing.
+language: en-US
+tone_instructions: Be direct and brief. Give the input or state that breaks, then the fix. No praise.
+reviews:
+  profile: chill
+  high_level_summary: true
+  high_level_summary_in_walkthrough: true # keep the PR description the author's
+  sequence_diagrams: false
+  in_progress_fortune: false
+  suggested_reviewers: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    # Generated: review what generates them.
+    - "!testdata/golden/**"
+    - "!pkg/iac/testdata/golden/**"
+    - "!docs/commands.md"
+    - "!docs/*.schema.json"
+    - "!ui/pnpm-lock.yaml"
+    - "!**/go.sum"
+    - "!go.work.sum"
+    - "!docs/images/**"
+  path_instructions:
+    - path: "internal/server/**"
+      instructions: >-
+        The team server: several people, scoped roles, shared credentials. Check that every route
+        checks the caller's role on that cluster or tool, that Secret values never reach logs,
+        errors, the database, archives or pushes, that remotes and paths from requests can't become
+        commands, options or files outside the run, and that the file and PostgreSQL stores behave
+        the same with several replicas.
+    - path: "pkg/{render,iac,gitrepo}/**"
+      instructions: >-
+        Writes files and pushes to people's repositories. Look for writes outside the output
+        directory, hand edits or other people's commits overwritten, deleted files nobody asked to
+        delete, and output that changes between runs with the same input.
+    - path: "pkg/{secrets,transform,clean,helm}/**"
+      instructions: >-
+        Secret values must not reach Git in clear, nor warnings or reports. Dropping a field that a
+        person set is worse than keeping a default.
+    - path: "sdk/**"
+      instructions: >-
+        A separate Go module with a public API: standard library only, and changes are additive
+        within protocol v1alpha1.
+    - path: "ui/**"
+      instructions: >-
+        Nuxt 4 and Nuxt UI 4, embedded in the binary behind a strict CSP. Show log lines and file
+        contents as text, never as HTML. Keep controls labelled and usable from the keyboard.
+    - path: "charts/**"
+      instructions: >-
+        Defaults must be safe: non-root, read-only root file system, no Secrets readable beyond what
+        the values ask for.
+    - path: "{docs,skills}/**"
+      instructions: >-
+        Plain, short sentences for users. Commands and flags must exist (docs/commands.md).
+  tools:
+    # These run in CI already (staticcheck, govulncheck, vet, gofmt).
+    golangci-lint:
+      enabled: false
+    languagetool:
+      enabled: false
+    markdownlint:
+      enabled: false
+chat:
+  art: false
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - docs/development.md
+      - docs/DESIGN*.md

@@ -1,0 +1,31 @@
+name: I tried it on a real cluster
+description: How it went, good or bad. This helps most while gitopsify is young.
+labels: [feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Rough numbers are enough. **Leave out Secrets, internal names and hostnames.**
+  - type: input
+    id: cluster
+    attributes:
+      label: What did you point it at?
+      placeholder: "EKS 1.35, about 40 apps, half of them Helm"
+    validations:
+      required: true
+  - type: textarea
+    id: missed
+    attributes:
+      label: What did it leave out that belongs in Git, or include that doesn't?
+  - type: textarea
+    id: edits
+    attributes:
+      label: What did you change by hand before you could use the result?
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you get stuck, or stop?
+  - type: input
+    id: version
+    attributes:
+      label: gitopsify version

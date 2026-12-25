@@ -30,9 +30,59 @@ jobs:
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
+      # The web UI (ui/, Nuxt), embedded in the binary.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm install -g pnpm@10.20.0
+      - run: make ui
       - run: make lint
+      # Bugs vet doesn't catch, and known vulnerabilities in code the binary
+      # calls (the weekly run catches new ones).
+      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... && (cd sdk && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
       - run: make test
       - run: make build
+      # Releases and go install build without go.work: go.sum must be
+      # complete for that.
+      - run: GOWORK=off go build ./...
+      # The chart renders with test values and fails without an OIDC issuer.
+      - run: |
+          helm lint charts/gitopsify -f charts/gitopsify/ci/test-values.yaml
+          helm template t charts/gitopsify -f charts/gitopsify/ci/test-values.yaml >/dev/null
+          ! helm template t charts/gitopsify >/dev/null 2>&1
+
+  webui:
+    # The web UI in a browser: kind, Keycloak, a Git server and Playwright
+    # (about 6 minutes). On demand and weekly also the image and the chart,
+    # with two replicas on PostgreSQL.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-kubectl@v5
+      - uses: azure/setup-helm@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm install -g pnpm@10.20.0
+      - run: go install sigs.k8s.io/kind@v0.33.0
+      - run: test/e2e/webui/run.sh
+      - if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+        run: test/e2e/webui/chart.sh
+      # Screenshots of every page, traces of failed tests, and the logs.
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: webui-e2e
+          path: |
+            test/e2e/webui/screenshots
+            test/e2e/webui/results
+            /tmp/webui-e2e/*.log
+          retention-days: 7
 
   e2e:
     # Real clusters take ~15 minutes: run on demand and weekly.
@@ -47,3 +97,28 @@ jobs:
       - uses: azure/setup-helm@v5
       - run: go install sigs.k8s.io/kind@v0.33.0
       - run: make e2e
+
+  kubernetes:
+    # Reading, generating and applying on the older Kubernetes versions kind
+    # has images for; e2e runs on the newest. README.md names these versions.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+          - v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+          - v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+          - v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-kubectl@v5
+      - uses: azure/setup-helm@v5
+      - run: go install sigs.k8s.io/kind@v0.33.0
+      - run: make e2e
+        env:
+          NODE_IMAGE: kindest/node:${{ matrix.node }}
+          STAGES: auth roundtrip plain

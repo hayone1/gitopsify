@@ -30,6 +30,7 @@
 make build     # bin/gitopsify
 make test      # unit, golden and CLI tests; needs kubectl and helm for the Kustomize build checks
 make lint      # go vet and gofmt
+scripts/webui-gif.sh   # docs/images/web-ui.gif, from the web UI test's screenshots
 make golden    # regenerate the golden trees (migrations and exports) after an intended output change
 make docs      # regenerate docs/commands.md after changing a command or flag
 make e2e       # kind clusters on this machine: auth, round trip, plain, Argo CD, Flux, SOPS, takeover
@@ -53,7 +54,8 @@ Argo CD, Flux). Prefer `make e2e-vm`, which runs it on a Hetzner `cx33`
 created for the run and destroyed afterwards (`LOCATIONS`, `SERVER_TYPE` to
 choose; `test/live/hetzner/e2e-on-vm.sh destroy` cleans up after an
 interruption). Select stages with `STAGES="auth argocd"` or `SKIP="sops
-takeover"`; `KEEP=1` keeps the clusters. It downloads `sops` and `age` when
+takeover"`, another Kubernetes version with
+`NODE_IMAGE=kindest/node:v1.34.11`; `KEEP=1` keeps the clusters. It downloads `sops` and `age` when
 missing. The CI workflow runs it too, on demand and weekly.
 
 `test/live/hetzner/run.sh` needs terraform, gh (with `repo` scope) and
@@ -68,18 +70,49 @@ failure, reports, scans and diffs are kept in `.state/last-run`. Its cluster
 traffic goes through your connection, so on a slow link prefer `make e2e-vm`.
 A run costs a few cents.
 
+## Pull requests and reviews
+
+`main` takes pull requests only; the `test`, `webui` and `image` checks must
+pass. Pull requests are squash-merged.
+
+[CodeRabbit](https://coderabbit.ai) reviews every pull request that isn't a
+draft, and each push to it, with the settings and per-directory guidance in
+`.coderabbit.yaml`. Its comments are advice, not a required check: fix what is
+right and say why where it isn't. In a comment, `@coderabbitai review` asks for
+another review and `@coderabbitai pause` stops them. Generated files (golden
+trees, schemas, lock files) are left out. The free plan skips pull requests
+with more than 100 files after that: split them, or have a fresh-context
+reviewer read them.
+
+The weekly CI run (or `gh workflow run ci.yml --ref <branch>`) adds what takes
+longer: `make e2e` on the newest Kubernetes, reading, generating and applying
+on the older versions README.md names, and the web UI from the image and chart.
+
 ## Releasing
 
-1. `scripts/set-version.sh v0.2.0` (the Claude Code plugin and Gemini CLI
-   extension carry the version; a test keeps them equal), commit.
-2. `git tag v0.2.0 && git push --tags`.
+1. If `sdk/` changed since its last tag, tag it first (below).
+2. Describe the version in `CHANGELOG.md`: its section becomes the release
+   notes. A pre-release (`v0.3.0-rc.1`) uses the section of `0.3.0`.
+3. `scripts/set-version.sh v0.3.0` (the Claude Code plugin, the Gemini CLI
+   extension, the chart and the installation docs), then a pull request,
+   merged. With a final release, remove the release candidate note from
+   README.md.
+4. `git tag v0.3.0 && git push origin v0.3.0` on `main`.
 
 The release workflow runs GoReleaser: archives for Linux, macOS and Windows on
-amd64 and arm64, `.deb`/`.rpm`/`.apk`/Arch packages, shell completions and
-`checksums.txt`, which `install.sh` and `install.ps1` verify. Homebrew, Scoop
-and winget need repositories of their own; the configuration for them is
-commented in `.goreleaser.yaml`. Try a release locally with
+amd64 and arm64, `.deb`/`.rpm`/`.apk`/Arch packages, shell completions, SBOMs
+and `checksums.txt`, which `install.sh` and `install.ps1` verify. It installs
+the release on every platform, pushes the Helm chart, and the Docker workflow
+publishes the image; all of them get GitHub build attestations. Pre-releases
+are marked as such: the installers' default, Homebrew and the image's `0.3` tag
+don't move to them. Try a release locally with
 `goreleaser release --snapshot --clean`.
+
+Homebrew needs the repository `hayone1/homebrew-tap`, a deploy key with write
+access on it, and the key's private half in the secret `HOMEBREW_TAP_KEY` here;
+without the secret a release leaves the tap alone. Scoop and winget need
+repositories of their own; their configuration is commented in
+`.goreleaser.yaml`.
 
 ## Pinned versions
 
@@ -98,9 +131,9 @@ the same, and the release workflow refuses a release whose `sdk/` changed since
 the SDK tag `go.mod` requires. When `sdk/` changed, before tagging the CLI:
 
 ```sh
-git tag -a sdk/v0.2.0 -m "SDK v0.2.0" && git push origin sdk/v0.2.0
+git tag -a sdk/v0.2.0 -m "SDK v0.2.0" && git push origin sdk/v0.2.0   # on main
 GOWORK=off go get github.com/hayone1/gitopsify/sdk@v0.2.0 && GOWORK=off go mod tidy
-git commit -am "Require sdk v0.2.0"                     # then tag vX.Y.Z as usual
+git commit -am "Require sdk v0.2.0"                     # in a pull request; then release as usual
 ```
 
 Never move or delete an `sdk/v*` tag once pushed: the Go checksum database

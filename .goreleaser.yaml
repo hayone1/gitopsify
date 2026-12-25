@@ -49,27 +49,58 @@ nfpms:
       - src: completions/gitopsify.fish
         dst: /usr/share/fish/vendor_completions.d/gitopsify.fish
 
+# What is in each archive and package, as SPDX (syft).
+sboms:
+  - artifacts: archive
+  - id: packages
+    artifacts: package
+
 checksum:
   name_template: checksums.txt
 
-changelog:
-  sort: asc
-  filters:
-    exclude: ["^docs:", "^test:", "^chore:"]
+# Release notes come from CHANGELOG.md: the workflow passes them with
+# --release-notes (scripts/release-notes.sh). Don't set changelog.disable: it
+# drops them too.
 
 release:
   prerelease: auto
   footer: |
+    Verify a download: `gh attestation verify <file> --repo hayone1/gitopsify`
+
     Install: `curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh`
     (Windows: `irm https://raw.githubusercontent.com/hayone1/gitopsify/main/install.ps1 | iex`)
+
+# brew install hayone1/tap/gitopsify, for final releases, once the repository
+# hayone1/homebrew-tap and the secret HOMEBREW_TAP_KEY exist (the private half
+# of a deploy key that may write there; docs/development.md).
+homebrew_casks:
+  - homepage: https://github.com/hayone1/gitopsify
+    description: Turn a running Kubernetes cluster into a GitOps repository
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_KEY" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: hayone1
+      name: homebrew-tap
+      git:
+        url: ssh://git@github.com/hayone1/homebrew-tap.git
+        private_key: '{{ index .Env "HOMEBREW_TAP_KEY" }}'
+    commit_author:
+      name: gitopsify release
+      email: hayone1@users.noreply.github.com
+    completions:
+      bash: completions/gitopsify.bash
+      zsh: completions/gitopsify.zsh
+      fish: completions/gitopsify.fish
+    # The binary isn't notarized by Apple.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/gitopsify"]
+          end
 
 # Package managers that need a repository of their own. Create the repository
 # and a token secret, then uncomment.
 #
-# homebrew_casks:
-#   - repository: {owner: hayone1, name: homebrew-tap, token: "{{ .Env.TAP_GITHUB_TOKEN }}"}
-#     homepage: https://github.com/hayone1/gitopsify
-#     description: Turn a running Kubernetes cluster into a GitOps repository
 # scoops:
 #   - repository: {owner: hayone1, name: scoop-bucket, token: "{{ .Env.TAP_GITHUB_TOKEN }}"}
 #     homepage: https://github.com/hayone1/gitopsify

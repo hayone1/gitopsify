@@ -15,6 +15,7 @@
 #             the drifted Helm release
 #
 # Needs docker, kind, kubectl, helm, jq, git, curl and go. About 45 minutes.
+#   NODE_IMAGE=kindest/node:v1.34.11  another Kubernetes version (default: kind's)
 #   STAGES="auth argocd"  run only these stages (source always runs)
 #   SKIP="flux sops"      skip these stages
 #   KEEP=1                keep the clusters and Git server afterwards
@@ -72,7 +73,7 @@ apps_of() { jq -r '[.apps[].name] | sort | join(",")' "$1"; }
 
 new_dst() {
   kind delete cluster --name "$dst" >/dev/null 2>&1 || true
-  kind create cluster --name "$dst" --wait 180s
+  kind create cluster --name "$dst" --wait 180s ${NODE_IMAGE:+--image "$NODE_IMAGE"}
 }
 
 log "building"
@@ -91,7 +92,7 @@ if want artifacthub; then
 fi
 
 log "source cluster"
-kind create cluster --name "$src" --wait 180s
+kind create cluster --name "$src" --wait 180s ${NODE_IMAGE:+--image "$NODE_IMAGE"}
 "$here/setup-source.sh" "kind-$src"
 g scan --context "kind-$src" --format json > "$work/scan.json"
 baseline=$(apps_of "$work/scan.json")
