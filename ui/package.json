@@ -14,7 +14,7 @@
     "@fontsource/ibm-plex-sans": "^5.2.0",
     "@iconify-json/lucide": "^1.2.0",
     "@nuxt/ui": "^4.12.0",
-    "dompurify": "^3.2.0",
+    "dompurify": "^3.5.0",
     "marked": "^16.0.0",
     "nuxt": "^4.6.4",
     "tailwindcss": "^4.1.0",
@@ -33,6 +33,17 @@
       "vue-demi",
       "@parcel/watcher",
       "@tailwindcss/oxide"
-    ]
+    ],
+    "overrides": {
+      "cross-spawn@7": "^7.1.1",
+      "esbuild@<0.28.1": "^0.28.1",
+      "glob@13": "^14.0.6",
+      "minimatch@10": "^11.0.8",
+      "node-forge@1": "^1.4.4",
+      "tar@7": "^8.0.2",
+      "terser@5": "^5.51.3",
+      "vite@8": "~8.3.7",
+      "ws@8": "^8.23.0"
+    }
   }
 }
