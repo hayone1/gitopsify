@@ -6,22 +6,21 @@ when. On 2026-12-25 the user accepted the plan to announce without waiting for
 the registry website, as a public alpha: the CLI is called beta; the web UI,
 server, scheduled sync and exports alpha (README "Status").
 
-**Next, in order** (the code is done and tested, nothing of it is released):
-1. Merge PR #2 (branch `webui`): squash, all checks green. It holds everything
-   since v0.2.0: web UI, team server, remote CLI, scheduled sync, merge rules,
-   revocable sessions, release signing, project docs. The versions in the
-   plugin, chart and docs are already v0.3.0-rc.1.
-2. Tag the SDK on `main` (`sdk/` changed since v0.1.0, and the release workflow
-   refuses that): `git tag -a sdk/v0.1.1 -m "SDK v0.1.1" && git push origin
-   sdk/v0.1.1`. Then a pull request that requires it (docs/development.md, "The
-   SDK module"). It is also CodeRabbit's first real review.
-3. `git tag v0.3.0-rc.1 && git push origin v0.3.0-rc.1` on `main`. Then check
+PR #2 (web UI, team server, remote CLI, scheduled sync, merge rules, revocable
+sessions, release signing, project docs) was squash-merged on 2026-12-25 as
+300fa81, and `sdk/v0.1.1` is tagged there. `main` requires pull requests and the
+checks `test`, `webui` and `image`. No release has any of it yet.
+
+**Next, in order:**
+1. Merge the pull request that requires sdk v0.1.1 (branch
+   `release/v0.3.0-rc.1`); the release workflow refuses to run without it.
+2. `git tag v0.3.0-rc.1 && git push origin v0.3.0-rc.1` on `main`. Then check
    what a dry run can't: the release has its notes, `gh attestation verify`
    works for an archive, the image and the chart, and the ghcr.io package
    `charts/gitopsify` is public (new packages start private).
-4. Try the rc as a stranger on a clean machine (installer, README, chart).
+3. Try the rc as a stranger on a clean machine (installer, README, chart).
 
-The SDK is tagged `sdk/v0.1.0`; the committed `go.work` points development and
+The SDK is tagged `sdk/v0.1.1`; the committed `go.work` points development and
 CI at `sdk/`. Sibling repositories, both public: `../gitopsify-provider-grafana`
 (the first provider) and `../gitopsify-provider-template` (a GitHub template);
 both require sdk v0.1.0. Longer-term list: [TODO.md](TODO.md).
