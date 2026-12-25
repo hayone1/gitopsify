@@ -245,6 +245,10 @@ var errStore = errors.New("postgres://user:pw@db is down")
 
 func (brokenSessions) hasSession(context.Context, string) (bool, error) { return false, errStore }
 func (brokenSessions) createSession(context.Context, SessionInfo) error { return errStore }
+func (brokenSessions) listSessions(context.Context, string) ([]SessionInfo, error) {
+	return nil, errStore
+}
+func (brokenSessions) deleteSession(context.Context, string) error { return errStore }
 
 // A store that is down isn't a sign-out, and never lets anyone in.
 func TestSessionStoreDown(t *testing.T) {
@@ -275,6 +279,29 @@ func TestSessionStoreDown(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusServiceUnavailable || len(other.http.Jar.Cookies(mustURL(e.srv.URL))) != 0 {
 		t.Errorf("signing in: %d, cookies %v", resp.StatusCode, other.http.Jar.Cookies(mustURL(e.srv.URL)))
+	}
+}
+
+// Listing and revoking say to try again when only they fail (a full disk).
+func TestSessionRecordsUnavailable(t *testing.T) {
+	e := newTestEnv(t, nil)
+	c := e.login(ada)
+	var mine []SessionInfo
+	if status := c.get("/api/v1/auth/sessions", &mine); status != http.StatusOK || len(mine) != 1 {
+		t.Fatalf("sessions: %d %v", status, mine)
+	}
+	good := e.s.store
+	e.s.store = brokenSessions{good}
+	defer func() { e.s.store = good }()
+	var out map[string]string
+	if status := c.get("/api/v1/auth/sessions", &out); status != http.StatusServiceUnavailable || strings.Contains(out["error"], "pw") {
+		t.Errorf("listing: %d %v", status, out)
+	}
+	if status := c.do(http.MethodDelete, "/api/v1/auth/sessions/"+mine[0].ID, nil, &out); status != http.StatusServiceUnavailable || strings.Contains(out["error"], "pw") {
+		t.Errorf("revoking: %d %v", status, out)
+	}
+	if status := c.get("/api/v1/me", nil); status != http.StatusOK {
+		t.Errorf("the session after a failed revocation: %d", status)
 	}
 }
 

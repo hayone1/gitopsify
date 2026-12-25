@@ -117,6 +117,18 @@ test('an admin reads the audit log', async ({ page }) => {
   await expect(page.locator('html')).not.toHaveClass(/dark/)
 })
 
+test('a server that is briefly down is not a sign-out', async ({ page }) => {
+  await signIn(page, 'bob')
+  await page.route('**/api/v1/me', route => route.fulfill({ status: 503, json: { error: 'the server is restarting' } }))
+  await page.goto('/clusters')
+  await expect(page.getByText('the server is restarting')).toBeVisible()
+  await expect(page).toHaveURL(/\/clusters$/)
+  await page.unroute('**/api/v1/me')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('heading', { name: 'Clusters' })).toBeVisible()
+  await expect(page).toHaveURL(/\/clusters$/)
+})
+
 test('a revoked session stops working', async ({ page, browser }) => {
   await signIn(page, 'ada')
   const other = await browser.newContext()

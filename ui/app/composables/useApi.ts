@@ -26,7 +26,7 @@ export async function api<T>(path: string, opts: { method?: string, body?: unkno
     // Only as the same person: another tab may have signed in as someone else.
     if (status === 403 && !retried && method !== 'GET' && (err.data?.error || '').includes('X-Gitopsify-CSRF')) {
       const before = me.value?.user.username
-      const now = await loadMe()
+      const now = await loadMe().catch(() => null)
       if (now && now.user.username === before) return api<T>(path, opts, true)
     }
     if (status === 401 && useRoute().path !== '/login') {
@@ -37,13 +37,19 @@ export async function api<T>(path: string, opts: { method?: string, body?: unkno
   }
 }
 
-// loadMe fetches the signed-in user; null when nobody is.
+// loadMe fetches the signed-in user; null when nobody is. It throws when the
+// server can't tell: that isn't a sign-out.
 export async function loadMe(): Promise<Me | null> {
   const me = useMe()
   try {
     me.value = await $fetch<Me>('/api/v1/me', { credentials: 'same-origin' })
-  } catch {
+  } catch (e: unknown) {
+    const err = e as { data?: { error?: string }, statusCode?: number, status?: number }
+    const status = err.statusCode || err.status || 0
     me.value = null
+    if (status !== 401 && status !== 403) {
+      throw new ApiError(err.data?.error || (status ? `request failed (${status})` : 'the server is unreachable'), status)
+    }
   }
   return me.value
 }
