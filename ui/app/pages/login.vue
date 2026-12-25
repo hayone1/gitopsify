@@ -25,14 +25,18 @@ const redirect = computed(() => {
   return r.startsWith('/') && !r.startsWith('//') && !/[\\\x00-\x1f\x7f]/.test(r) ? r : '/'
 })
 
-onMounted(async () => {
+const down = ref(false)
+async function load() {
+  down.value = false
   if (await loadMe().catch(() => null)) return navigateTo(redirect.value)
   try {
     info.value = await $fetch<Info>('/api/v1/info')
   } catch {
     info.value = null
+    down.value = true
   }
-})
+}
+onMounted(load)
 
 function signIn() {
   window.location.href = '/api/v1/auth/login?redirect=' + encodeURIComponent(redirect.value)
@@ -63,6 +67,10 @@ function signIn() {
           description="This UI runs on your machine for you alone. The address gitopsify ui printed in your terminal signs you in."
           class="text-left"
         />
+      </template>
+      <template v-else-if="down">
+        <UAlert color="warning" variant="subtle" icon="i-lucide-circle-alert" title="The server isn't available" class="text-left" />
+        <UButton icon="i-lucide-rotate-cw" label="Try again" @click="load" />
       </template>
       <USkeleton v-else class="h-10 w-full" />
 

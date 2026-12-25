@@ -13,7 +13,7 @@ work and its next steps; move items there when work on them starts.
   `providers/index.yaml` and the providers' releases. Static (generated in CI,
   hosted on GitHub Pages) unless something needs a server. Needs a domain
   (ask the user for a DNS zone: the existing one is taken).
-- [x] **Web UI** (branch `webui`, PR to review): [docs/web-ui.md](docs/web-ui.md),
+- [x] **Web UI** (merged, first in v0.3.0-rc.1): [docs/web-ui.md](docs/web-ui.md),
   [design](docs/DESIGN-webui.md). Next for it:
   - [ ] Diff against the target and bootstrap/status from the UI (they
     change clusters; runs never do yet).

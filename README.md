@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh |
 ```
 
 Windows: `irm https://raw.githubusercontent.com/hayone1/gitopsify/main/install.ps1 | iex`.
-Docker: `docker run --rm -v ~/.kube:/home/gitopsify/.kube:ro hayone/gitopsify scan`.
+Docker: `docker run --rm --user "$(id -u):$(id -g)" -v ~/.kube:/.kube:ro hayone/gitopsify scan`.
 Debian, RPM, Alpine and Arch packages, archives and `go install` are in
 [docs/install.md](docs/install.md).
 

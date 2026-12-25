@@ -118,6 +118,13 @@ test('an admin reads the audit log', async ({ page }) => {
 })
 
 test('a server that is briefly down is not a sign-out', async ({ page }) => {
+  await page.route('**/api/v1/info', route => route.abort())
+  await page.goto('/login')
+  await expect(page.getByText('The server isn\'t available')).toBeVisible()
+  await page.unroute('**/api/v1/info')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('button', { name: 'Sign in with single sign-on' })).toBeVisible()
+
   await signIn(page, 'bob')
   await page.route('**/api/v1/me', route => route.fulfill({ status: 503, json: { error: 'the server is restarting' } }))
   await page.goto('/clusters')

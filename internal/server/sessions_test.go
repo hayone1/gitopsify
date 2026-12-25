@@ -362,6 +362,7 @@ func TestRevokedStreamEnds(t *testing.T) {
 
 func TestSignInPath(t *testing.T) {
 	for p, want := range map[string]bool{"/api/v1/auth/login": true, "/api/v1/auth/token": true, "/api/v1/auth/sessionsx": true,
+		"/api/v1/auth/callback": true, "/api/v1/auth/local": true, "/api/v1/auth/cli": false, "/api/v1/auth/logout": false,
 		"/api/v1/auth/sessions": false, "/api/v1/auth/sessions/abc": false, "/api/v1/runs": false} {
 		if got := signInPath(p); got != want {
 			t.Errorf("%s: %v", p, got)

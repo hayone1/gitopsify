@@ -39,8 +39,12 @@ async function answer(confirm: boolean) {
       code.value = res.code || ''
       state.value = 'code'
     }
-  } catch {
-    failed.value = 'The sign-in expired. Run gitopsify login again.'
+  } catch (e: unknown) {
+    // Only a 404 means there is nothing left to confirm.
+    const err = e as { data?: { error?: string }, statusCode?: number }
+    failed.value = err.statusCode === 404
+      ? 'The sign-in expired. Run gitopsify login again.'
+      : `That didn't work (${err.data?.error || 'the server is unreachable'}). Try again in a moment.`
   } finally {
     busy.value = false
   }

@@ -458,10 +458,17 @@ func (s *Server) trusted(ip string) bool {
 // handlerFunc is an API handler with its request's info.
 type handlerFunc func(w http.ResponseWriter, r *http.Request, ri *reqInfo)
 
-// signInPath reports whether a path is part of signing in, which has the
-// tight rate limit. Sessions are for people who already are.
+// signInPath reports whether a path starts a sign-in or takes a credential
+// (a code or a token), which has the tight rate limit. The rest of auth/ is
+// for people who already signed in: sessions, signing out, and confirming a
+// command-line sign-in (it needs a sealed cookie). Counting those too would
+// lock out a few colleagues behind one address.
 func signInPath(p string) bool {
-	return strings.HasPrefix(p, "/api/v1/auth/") && p != "/api/v1/auth/sessions" && !strings.HasPrefix(p, "/api/v1/auth/sessions/")
+	switch p {
+	case "/api/v1/auth/sessions", "/api/v1/auth/cli", logoutRoute:
+		return false
+	}
+	return strings.HasPrefix(p, "/api/v1/auth/") && !strings.HasPrefix(p, "/api/v1/auth/sessions/")
 }
 
 // api registers a JSON API route. minRole is what the caller needs at
