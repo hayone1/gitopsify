@@ -233,13 +233,21 @@ func (h traceIDs) WithAttrs(as []slog.Attr) slog.Handler { return traceIDs{h.Han
 func (h traceIDs) WithGroup(name string) slog.Handler    { return traceIDs{h.Handler.WithGroup(name)} }
 
 // Transport traces and measures outgoing requests (client spans,
-// http.client.* metrics) when telemetry is on.
+// http.client.* metrics) when telemetry is on. Spans don't get the query
+// string, as in Handler.
 func Transport(rt http.RoundTripper) http.RoundTripper {
 	if !Enabled() {
 		return rt
 	}
-	return otelhttp.NewTransport(rt)
+	traced := otelhttp.NewTransport(roundTripper(func(r *http.Request) (*http.Response, error) {
+		return rt.RoundTrip(restoreQuery(r))
+	}))
+	return roundTripper(func(r *http.Request) (*http.Response, error) { return traced.RoundTrip(hideQuery(r)) })
 }
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (f roundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // Handler traces and measures the requests whose path starts with prefix
 // (server spans, http.server.* metrics), when telemetry is on. Name them
@@ -256,28 +264,33 @@ func Handler(h http.Handler, prefix string, trusted func(*http.Request) bool) ht
 
 type queryKey struct{}
 
+// hideQuery returns r without its query string, which restoreQuery puts back.
+func hideQuery(r *http.Request) *http.Request {
+	r2 := r.WithContext(context.WithValue(r.Context(), queryKey{}, r.URL.RawQuery))
+	u := *r.URL
+	u.RawQuery = ""
+	r2.URL = &u
+	return r2
+}
+
+func restoreQuery(r *http.Request) *http.Request {
+	r2, u := *r, *r.URL
+	u.RawQuery, _ = r.Context().Value(queryKey{}).(string)
+	r2.URL = &u
+	return &r2
+}
+
 // withoutQuery hides a request's query string from what trace wraps around
 // h, and gives it back to h: otelhttp puts it on spans (url.query), and
 // sign-in callbacks carry codes there.
 func withoutQuery(h http.Handler, trace func(http.Handler) http.Handler) http.Handler {
 	traced := trace(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q, _ := r.Context().Value(queryKey{}).(string)
-		r2, u := *r, *r.URL
-		u.RawQuery = q
-		r2.URL = &u
-		h.ServeHTTP(w, &r2)
+		r2 := restoreQuery(r)
+		h.ServeHTTP(w, r2)
 		r.Pattern = r2.Pattern // names the span
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RawQuery == "" {
-			traced.ServeHTTP(w, r)
-			return
-		}
-		r2 := r.WithContext(context.WithValue(r.Context(), queryKey{}, r.URL.RawQuery))
-		u := *r.URL
-		u.RawQuery = ""
-		r2.URL = &u
-		traced.ServeHTTP(w, r2)
+		traced.ServeHTTP(w, hideQuery(r))
 	})
 }
 

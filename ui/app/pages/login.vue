@@ -26,7 +26,7 @@ const redirect = computed(() => {
 })
 
 onMounted(async () => {
-  if (await loadMe()) return navigateTo(redirect.value)
+  if (await loadMe().catch(() => null)) return navigateTo(redirect.value)
   try {
     info.value = await $fetch<Info>('/api/v1/info')
   } catch {

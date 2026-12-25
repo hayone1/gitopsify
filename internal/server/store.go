@@ -456,6 +456,9 @@ func (f *fileStore) saveSessions(next map[string]SessionInfo) error {
 		return err
 	}
 	_, err = tmp.Write(b)
+	if err == nil {
+		err = tmp.Sync()
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -465,6 +468,12 @@ func (f *fileStore) saveSessions(next map[string]SessionInfo) error {
 	if err != nil {
 		_ = os.Remove(tmp.Name())
 		return err
+	}
+	// The rename too, or a power failure could bring back a revoked session.
+	// Best effort: not every system can sync a directory.
+	if dir, err := os.Open(filepath.Dir(f.sessionsPath)); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
 	}
 	f.sessions = next
 	return nil

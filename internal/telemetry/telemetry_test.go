@@ -84,7 +84,11 @@ func TestExport(t *testing.T) {
 	t.Cleanup(func() { _ = telemetry.Shutdown(context.Background()) })
 
 	// A routed API request and an outgoing call.
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	backend := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if want := map[string]string{"/with": "q=swordfish"}[r.URL.Path]; r.URL.RawQuery != want {
+			t.Errorf("the backend got the query %q for %s, want %q", r.URL.RawQuery, r.URL.Path, want)
+		}
+	}))
 	defer backend.Close()
 	var buf bytes.Buffer
 	log := telemetry.Logger(slog.NewJSONHandler(&buf, nil))
@@ -95,9 +99,13 @@ func TestExport(t *testing.T) {
 			t.Errorf("the handler got the query %q, want %q", r.URL.RawQuery, want)
 		}
 		log.InfoContext(r.Context(), "looking up a run")
-		out, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, backend.URL, nil)
-		resp, err := (&http.Client{Transport: telemetry.Transport(http.DefaultTransport)}).Do(out)
-		if err == nil {
+		for _, p := range []string{"/with?q=swordfish", "/without"} {
+			out, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, backend.URL+p, nil)
+			resp, err := (&http.Client{Transport: telemetry.Transport(http.DefaultTransport)}).Do(out)
+			if err != nil {
+				t.Error(err)
+				continue
+			}
 			_ = resp.Body.Close()
 		}
 	})
@@ -143,7 +151,7 @@ func TestExport(t *testing.T) {
 		if strings.Contains(s.Name, "assets") || otlptest.Attr(s, "url.path") == "/assets/app.js" {
 			t.Errorf("a request outside the prefix was traced: %s", s.Name)
 		}
-		if strings.Contains(s.String(), "hunter2") {
+		if strings.Contains(s.String(), "hunter2") || strings.Contains(s.String(), "swordfish") {
 			t.Errorf("a span has the query string: %v", s)
 		}
 	}

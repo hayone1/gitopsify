@@ -2,7 +2,9 @@
 import type { NuxtError } from '#app'
 
 const props = defineProps<{ error: NuxtError }>()
-const title = computed(() => props.error.statusCode === 404 ? 'Page not found' : props.error.statusCode === 403 ? 'Not allowed' : 'Something went wrong')
+const unavailable = computed(() => props.error.statusCode === 503)
+const reload = () => window.location.reload()
+const title = computed(() => props.error.statusCode === 404 ? 'Page not found' : props.error.statusCode === 403 ? 'Not allowed' : unavailable.value ? 'The server isn\'t available' : 'Something went wrong')
 </script>
 
 <template>
@@ -13,7 +15,8 @@ const title = computed(() => props.error.statusCode === 404 ? 'Page not found' :
           <UIcon name="i-lucide-triangle-alert" class="size-10 text-(--ui-warning)" />
           <h1 class="text-xl font-semibold">{{ title }}</h1>
           <p class="text-(--ui-text-muted)">{{ error.statusMessage || error.message }}</p>
-          <UButton icon="i-lucide-house" label="Back to the overview" @click="clearError({ redirect: '/' })" />
+          <UButton v-if="unavailable" icon="i-lucide-rotate-cw" label="Try again" @click="reload" />
+          <UButton v-else icon="i-lucide-house" label="Back to the overview" @click="clearError({ redirect: '/' })" />
         </div>
       </UCard>
     </div>

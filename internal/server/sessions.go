@@ -74,7 +74,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, ri *reqInf
 	list, err := s.store.listSessions(r.Context(), username)
 	if err != nil {
 		s.log.Error("listing sessions", "error", err)
-		writeError(w, http.StatusInternalServerError, "reading the sessions failed")
+		writeError(w, http.StatusServiceUnavailable, "reading the sessions failed; try again")
 		return
 	}
 	out := []SessionInfo{}
@@ -109,7 +109,7 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, ri *reqIn
 		return
 	case err != nil:
 		s.log.Error("revoking a session", "error", err)
-		writeError(w, http.StatusInternalServerError, "revoking the session failed")
+		writeError(w, http.StatusServiceUnavailable, "revoking the session failed; try again")
 		return
 	}
 	s.event(r, "auth.revoke", "ok", "", sess.Username, sess.Via+" session "+id)
