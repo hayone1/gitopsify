@@ -16,7 +16,7 @@ You can use it to:
 * Rebuild a cluster that was set up by hand as a new `uat` or `prod` cluster.
 * Move an existing cluster to Argo CD or Flux without redeploying everything.
 * Manage an existing Grafana (folders, dashboards, alerts, teams) with Terraform or Crossplane.
-* Get a pull request when somebody changes a cluster by hand.
+* Open a pull request from CI when somebody changes a cluster by hand.
 
 ![gitopsify scan](docs/images/scan.gif)
 

@@ -114,8 +114,8 @@ Create an empty repository on your Git host, then run:
 gitopsify generate --push
 ```
 
-gitopsify uses your own Git credentials to push. It does not create the repository,
-branch protection or deploy keys for you. The `gitopsify-git-remote`
+gitopsify uses your own Git credentials to push. You need to create the
+repository, branch protection and a read-only deploy key yourself. The `gitopsify-git-remote`
 [agent skill](ai-agents.md) has the commands for GitHub, GitLab, Azure DevOps,
 Bitbucket and others.
 
@@ -126,9 +126,9 @@ gitopsify check --env uat
 gitopsify diff --env uat
 ```
 
-`check` compares what will be deployed with what `uat` offers: API versions,
-StorageClasses and IngressClasses, controllers for Sealed Secrets or External
-Secrets, objects that already exist. Fix every error before going on.
+`check` verifies that `uat` has the API versions, StorageClasses, IngressClasses and
+Secret controllers that the apps need, and lists objects that already exist. Fix all
+errors before you continue.
 
 `diff` dry-runs every object against `uat` and shows what the first sync would
 create or change. On a new cluster it is mostly `+`; on a cluster that already
@@ -157,9 +157,10 @@ From now on you make changes in Git. To add a `prod` cluster, add it to
 
 ## Tips
 
-- `gitopsify migrate` runs `generate`, `push`, `check` and `bootstrap` in one command.
+- `gitopsify migrate` runs `generate`, `check` and `bootstrap` in one command. Add
+  `--push` to push the repository as well.
 - `gitopsify generate -i` lets you pick apps from a list.
-- `--tool none` stops at clean Kustomize apps with an `apply-<env>.sh` script,
-  for any other deployment tool.
+- `--tool none` generates Kustomize apps and an `apply-<env>.sh` script, for use with
+  other deployment tools.
 - `gitopsify scan --from-file dump.yaml` works on `kubectl get -A -o yaml`
   output when you can't reach the cluster.

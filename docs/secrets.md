@@ -1,7 +1,10 @@
 # Secrets
 
 gitopsify does not write Secret values to Git in plain text unless you explicitly
-enable it. Secrets that you need to do something about are listed under "Secrets that
+enable it. This applies to Secret objects. Passwords in Helm values are written as they
+are, with a warning. See [Helm releases](helm.md#credentials-in-values).
+
+Secrets that you need to do something about are listed under "Secrets that
 need action" in `MIGRATION_REPORT.md`.
 
 ## Strategies
@@ -118,4 +121,5 @@ otherwise nothing can pull its image.
 - Delete `.secrets/` once the values are where they belong.
 - Values copied to a laptop count as exposed under strict policies; rotate them
   after the migration.
-- Do not commit `.secrets/`. It is in the generated `.gitignore`.
+- Do not commit `.secrets/`. It contains the values in plain text. The generated
+  `.gitignore` excludes it.

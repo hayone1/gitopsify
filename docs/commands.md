@@ -16,7 +16,7 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 | [`gitopsify init`](#gitopsify-init) | Create a gitopsify.yaml |
 | [`gitopsify login`](#gitopsify-login) | Sign in to a gitopsify server |
 | [`gitopsify logout`](#gitopsify-logout) | Sign out of a gitopsify server |
-| [`gitopsify migrate`](#gitopsify-migrate) | Run generate, push, check and bootstrap |
+| [`gitopsify migrate`](#gitopsify-migrate) | Run generate, check and bootstrap in one command |
 | [`gitopsify provider`](#gitopsify-provider) | Find, install and inspect providers (Grafana, ...) for gitopsify export |
 | [`gitopsify provider info`](#gitopsify-provider-info) | Show what a provider reads and what it needs to connect |
 | [`gitopsify provider install`](#gitopsify-provider-install) | Install or upgrade a provider from its GitHub releases |
@@ -953,7 +953,7 @@ Usage: `gitopsify logout [name] [flags]`
 
 ## gitopsify migrate
 
-Run generate, push, check and bootstrap.
+Run generate, check and bootstrap in one command.
 
 ```text
 Runs the whole migration for one environment:

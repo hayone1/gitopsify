@@ -23,6 +23,9 @@ scoop install gitopsify
 mise use -g github:hayone1/gitopsify
 ```
 
+The Debian and Fedora commands below install the v0.3.0 release candidate. The other
+methods install v0.2.0.
+
 ### Debian and Ubuntu
 
 ```sh

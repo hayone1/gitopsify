@@ -36,7 +36,8 @@ Examples of issues we treat as vulnerabilities:
 The following are known limitations and are not vulnerabilities by themselves:
 
 * Providers run with the permissions of the user who runs gitopsify
-* Helm values are redacted based on their name and format
+* The server redacts Helm values based on their name and format. The CLI only warns
+  about them
 
 See the known limitations of the [web UI](docs/web-ui.md#known-limits) and the
 [CLI](docs/DESIGN.md#13-known-limitations). If you find a way to make one of them

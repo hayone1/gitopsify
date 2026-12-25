@@ -1,7 +1,7 @@
 # Helm releases
 
-By default, gitopsify exports Helm releases as Helm charts with the same version and
-values, not as rendered manifests.
+By default, gitopsify exports each Helm release as a chart with the same version and
+values.
 
 ## What gitopsify reads
 

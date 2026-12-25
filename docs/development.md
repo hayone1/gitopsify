@@ -95,8 +95,8 @@ on the older versions README.md names, and the web UI from the image and chart.
    notes. A pre-release (`v0.3.0-rc.1`) uses the section of `0.3.0`.
 3. `scripts/set-version.sh v0.3.0` (the Claude Code plugin, the Gemini CLI
    extension, the chart and the installation docs), then a pull request,
-   merged. With a final release, remove the release candidate note from
-   README.md.
+   merged. With a final release, remove the release candidate notes from
+   README.md and docs/install.md.
 4. `git tag v0.3.0 && git push origin v0.3.0` on `main`.
 
 The release workflow runs GoReleaser: archives for Linux, macOS and Windows on

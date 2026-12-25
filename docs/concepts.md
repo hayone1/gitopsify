@@ -21,8 +21,8 @@ can pass the output of `kubectl get -A -o yaml` with `--from-file`.
 
 ## Cleaning
 
-The output of `kubectl get -o yaml` contains many fields that nobody wrote and that
-should not be in Git. gitopsify removes:
+`kubectl get -o yaml` also returns fields that were set by Kubernetes. gitopsify
+removes:
 
 - runtime metadata: `uid`, `resourceVersion`, `managedFields`, `status`,
   `creationTimestamp`, `last-applied-configuration`, revision annotations;

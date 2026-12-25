@@ -173,7 +173,7 @@ files go away.
 ## Exporting again
 
 Run the same export again to pick up what changed in the tool; the
-configuration follows. You can do this as often as you like:
+configuration follows. When you export again:
 
 - Names stay the same when objects are renamed (they're recorded in
   `.gitopsify/export.json`), so a renamed dashboard doesn't become a new

@@ -1,6 +1,6 @@
 name: Packages
 
-# Installs the latest release the way docs/install.md describes. The Homebrew tap
+# Installs the latest release with mise and the Linux package managers. The Homebrew tap
 # and the Scoop bucket have the same test in their own repositories.
 on:
   schedule:
@@ -22,7 +22,7 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: jdx/mise-action@v3
+      - uses: jdx/mise-action@v5
         with:
           install: false
       - run: mise use -g github:hayone1/gitopsify

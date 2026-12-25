@@ -57,7 +57,9 @@ jobs:
           GOWORK: "off"
           # sdk/vX.Y.Z tags can point at the same commit; release this tag.
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+      # Also when publishing to a package manager failed: the release is out by then.
       - uses: actions/attest@v4
+        if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
         with:
           subject-checksums: dist/checksums.txt
 

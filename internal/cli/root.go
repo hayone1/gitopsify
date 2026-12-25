@@ -175,7 +175,7 @@ GitOps:
   gitopsify diff --env uat             # show what the first sync will change
   gitopsify bootstrap --env uat        # install Argo CD or Flux and start syncing
 
-"gitopsify migrate" runs these steps in one go.
+"gitopsify migrate" runs generate, check and bootstrap in one command.
 
 For other tools such as Grafana, it writes Terraform or Crossplane configuration
 that imports the existing resources:
