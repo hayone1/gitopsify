@@ -23,7 +23,8 @@ func newScan(o *options) *cobra.Command {
 		Use:     "scan",
 		Aliases: []string{"discover"},
 		Short:   "List what will be migrated from the source cluster and what is skipped",
-		Example: `  # List what will be migrated from the current context
+		Example: `  # List what will be migrated from the source in gitopsify.yaml, or from the
+  # current context if it sets none
   gitopsify scan
 
   gitopsify scan -n shop -n payments --show-objects

@@ -14,8 +14,9 @@ With `--wait`, the command stops early if apps stay Degraded. If the cluster doe
 have an ingress controller or metrics server, use `--wait-for synced`. It waits until
 Argo CD has applied everything and doesn't check health.
 
-If there is no `gitopsify.yaml` in the current directory, add
-`-c gitops/gitopsify.yaml`.
+`status` reads `gitopsify.yaml` from the current directory. If there is none, or the
+repository was generated with other flags, add `-c <output>/gitopsify.yaml`
+(`gitops/gitopsify.yaml` by default).
 
 ```sh
 gitopsify status --env uat                    # all apps, with the first error

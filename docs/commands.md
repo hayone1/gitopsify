@@ -1493,7 +1493,8 @@ List what will be migrated from the source cluster and what is skipped.
 Usage: `gitopsify scan [flags]`
 
 ```sh
-  # List what will be migrated from the current context
+  # List what will be migrated from the source in gitopsify.yaml, or from the
+  # current context if it sets none
   gitopsify scan
 
   gitopsify scan -n shop -n payments --show-objects

@@ -108,8 +108,8 @@ that Secret with a [Secret strategy](secrets.md).
 
 Argo CD renders charts itself and does not use Helm's release records. If you take over a
 cluster with Argo CD, run
-`gitopsify adopt -c gitops/gitopsify.yaml --helm-records backup-delete`, so that a later
-`helm upgrade` does not conflict with Argo CD. See [Takeover](takeover.md).
+`gitopsify adopt -c gitops/gitopsify.yaml --env <env> --helm-records backup-delete`, so
+that a later `helm upgrade` does not conflict with Argo CD. See [Takeover](takeover.md).
 
 Flux HelmReleases upgrade the existing release in place and keep its history. You do not
 need to clean up anything.

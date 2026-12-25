@@ -20,7 +20,9 @@ checks `test`, `webui` and `image`; CodeRabbit comments on those under 100 files
 (`.coderabbit.yaml`; free plan). Releasing: docs/development.md.
 
 **Before the final v0.3.0** (`main` already has fixes found while trying the rc:
-sign-in rate limit, outage on the sign-in page, the Docker command):
+sign-in rate limit, outage on the sign-in page, the Docker command, and next steps
+that name the right `-c`; after a flags-only `generate`, `check`/`diff`/`bootstrap` need
+`-c <output>/gitopsify.yaml`, which has no kubeconfig paths or tokens on purpose):
 1. Let a few people run the rc on real clusters (issue form "Feedback"); fix what they find.
 2. Package managers (docs/development.md, "Package managers"): Homebrew
    (`hayone1/homebrew-tap`), Scoop (`hayone1/scoop-bucket`) and mise work and

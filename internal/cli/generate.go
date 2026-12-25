@@ -469,9 +469,17 @@ func (o *options) configArg(cfg *config.Config) string {
 		if o.configFile == "" {
 			return ""
 		}
-		return " -c " + o.configFile
+		return " -c " + shellArg(o.configFile)
 	}
-	return " -c " + written
+	return " -c " + shellArg(written)
+}
+
+// shellArg quotes a path for the printed commands if it needs it.
+func shellArg(s string) string {
+	if !strings.ContainsAny(s, " \t'\"$&;()<>|*?`#") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // sameConfig reports whether a configuration file on its own gives cfg.

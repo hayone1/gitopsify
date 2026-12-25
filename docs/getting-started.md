@@ -137,6 +137,8 @@ runs these apps, the diff should be almost empty.
 
 ## 7. Install Argo CD
 
+Set `GITHUB_TOKEN` to the read-only token from step 5, then run:
+
 ```sh
 gitopsify bootstrap --env uat --git-token "$GITHUB_TOKEN" --wait
 ```

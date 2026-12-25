@@ -124,7 +124,7 @@ func TestGenerateAndRegenerate(t *testing.T) {
 	}
 	// The next steps name the configuration that describes the output: the
 	// written one when flags changed the file, otherwise the file.
-	if code, out, errOut := run(t, "generate", "--from-file", dump, "-c", "out/gitopsify.yaml", "-o", "out2"); code != 0 || !strings.Contains(out+errOut, "bootstrap -c out2/gitopsify.yaml --env uat") {
+	if code, out, errOut := run(t, "generate", "--from-file", dump, "-c", "out/gitopsify.yaml", "-o", "out 2"); code != 0 || !strings.Contains(out+errOut, "bootstrap -c 'out 2/gitopsify.yaml' --env uat") {
 		t.Errorf("next steps with -c and -o: exit %d: %s%s", code, out, errOut)
 	}
 	data, err := os.ReadFile("out/gitopsify.yaml")
