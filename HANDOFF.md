@@ -1,6 +1,6 @@
 # Handoff: gitopsify
 
-State as of 2026-11-09. Repo: https://github.com/hayone1/gitopsify (public
+State as of 2026-12-25 (status check only; code last changed 2026-11-09). Repo: https://github.com/hayone1/gitopsify (public
 since 2026-11-07; history scanned for credentials first: clean). Latest
 release: v0.2.0 (2026-11-08, not announced: the user announces once the
 registry and web UI are done). The provider system (PR #1) is merged into `main`; the SDK is
@@ -18,6 +18,13 @@ while the user was away, as asked: "fully implement and make production
 ready the webui with cluster, multi-user mode even oidc etc"): the web UI
 and team server. See the section below; the user reviews it before merging
 (squash-merge keeps the GitGuardian false positives below out of main).
+
+**Before merging `webui`** (checked 2026-12-25): `main` is 3 commits ahead
+(#3-#5: Go 1.27.4+, x/net v0.65.0, Alpine 3.25, actions) and conflicts in
+docker.yml, release.yml, Dockerfile, go.mod and go.sum. PR #2's CI and image
+jobs passed on 7ed3590 (2026-11-09); its e2e job is skipped on pull requests,
+and CI never runs test/e2e/webui. No e2e run is recorded here for 7ed3590
+(remote CLI, scheduled sync, merge rules, target-aware generation).
 
 ## Web UI (branch `webui`)
 `gitopsify ui` (one person, localhost, single-use link) and `gitopsify

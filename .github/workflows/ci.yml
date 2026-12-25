@@ -15,19 +15,19 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       # The golden tests build every generated Kustomization with kubectl,
       # and vendored charts with helm. kustomize's Helm support still calls
       # "helm version -c", which Helm 4 dropped, so these checks use Helm 3.
-      - uses: azure/setup-kubectl@v4
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v5
+      - uses: azure/setup-helm@v5
         with:
           version: v3.19.0
       # pkg/iac checks the Terraform it writes with terraform fmt.
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
       # The web UI (ui/, Nuxt), embedded in the binary.
@@ -57,11 +57,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: azure/setup-kubectl@v4
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v5
+      - uses: azure/setup-helm@v5
       - run: go install sigs.k8s.io/kind@v0.33.0
       - run: make e2e

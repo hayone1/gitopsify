@@ -242,16 +242,23 @@ if want flux; then
   pass "Flux: every Kustomization and HelmRelease ready; SealedSecret unsealed"
 fi
 
+# latest_tag owner/repo prints the tag of the latest release. It follows the
+# github.com redirect instead of calling api.github.com, whose unauthenticated
+# rate limit (60 requests an hour per IP) runners share and hit (HTTP 403).
+latest_tag() {
+  curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest" | sed 's#.*/tag/##'
+}
+
 if want sops; then
   log "Flux with sops and age"
   os=$(uname -s | tr '[:upper:]' '[:lower:]')
   arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
   if ! command -v sops >/dev/null; then
-    v=$(curl -fsSL https://api.github.com/repos/getsops/sops/releases/latest | jq -r .tag_name)
+    v=$(latest_tag getsops/sops)
     curl -fsSL -o "$work/bin/sops" "https://github.com/getsops/sops/releases/download/$v/sops-$v.$os.$arch" && chmod +x "$work/bin/sops"
   fi
   if ! command -v age-keygen >/dev/null; then
-    v=$(curl -fsSL https://api.github.com/repos/FiloSottile/age/releases/latest | jq -r .tag_name)
+    v=$(latest_tag FiloSottile/age)
     curl -fsSL "https://github.com/FiloSottile/age/releases/download/$v/age-$v-$os-$arch.tar.gz" | tar -xz -C "$work" && cp "$work/age/age" "$work/age/age-keygen" "$work/bin/"
   fi
   age-keygen -o "$work/age.key" 2>/dev/null

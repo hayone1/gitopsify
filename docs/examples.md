@@ -339,7 +339,7 @@ jobs:
   drift:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh
       - run: gitopsify diff --no-input --env prod --exit-code
         env:
