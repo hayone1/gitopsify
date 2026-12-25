@@ -29,7 +29,7 @@ func newUI(o *options) *cobra.Command {
 	var noBrowser bool
 	cmd := &cobra.Command{
 		Use:   "ui",
-		Short: "Open the web UI on this machine",
+		Short: "Run the web UI on your machine",
 		Long: `Starts the web UI on localhost for you alone and opens it in the browser. It uses
 the clusters of your kubeconfig, as the CLI does, and keeps its runs in
 --data-dir.
@@ -150,7 +150,7 @@ func openBrowser(url string) {
 func newServer(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
-		Short: "Run the shared web server (single sign-on, roles, audit log)",
+		Short: "Run the web UI and API as a server for a team",
 		Long: `Runs gitopsify's web UI and API for a team: people sign in with OpenID Connect
 (Dex, Keycloak, Okta, Entra ID, Google...), get roles per cluster from their
 groups, and every action lands in an audit log. Runs (scans and migrations)
@@ -196,7 +196,7 @@ func newServerToken() *cobra.Command {
 	var clusters, tools []string
 	cmd := &cobra.Command{
 		Use:   "token",
-		Short: "Make an API token for automation",
+		Short: "Create an API token",
 		Long: `Prints a new API token and the spec.auth.tokens entry that admits it. The server
 stores only the token's SHA-256; keep the token itself in your CI's secrets and
 send it as "Authorization: Bearer <token>".`,

@@ -50,11 +50,16 @@ jobs:
           args: release --clean --release-notes ${{ runner.temp }}/notes.md
         env:
           HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+          SCOOP_BUCKET_KEY: ${{ secrets.SCOOP_BUCKET_KEY }}
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          AUR_KEY: ${{ secrets.AUR_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GOWORK: "off"
           # sdk/vX.Y.Z tags can point at the same commit; release this tag.
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+      # Also when publishing to a package manager failed: the release is out by then.
       - uses: actions/attest@v4
+        if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
         with:
           subject-checksums: dist/checksums.txt
 

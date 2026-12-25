@@ -22,7 +22,7 @@ func newScan(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "scan",
 		Aliases: []string{"discover"},
-		Short:   "Inventory the source cluster: what would be migrated, how, and what is left out",
+		Short:   "List what will be migrated from the source cluster and what is skipped",
 		Example: `  gitopsify scan
   gitopsify scan -n shop -n payments --show-objects
   gitopsify scan -r deployment/shop/web            # one Deployment and what it needs

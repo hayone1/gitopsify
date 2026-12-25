@@ -95,8 +95,8 @@ on the older versions README.md names, and the web UI from the image and chart.
    notes. A pre-release (`v0.3.0-rc.1`) uses the section of `0.3.0`.
 3. `scripts/set-version.sh v0.3.0` (the Claude Code plugin, the Gemini CLI
    extension, the chart and the installation docs), then a pull request,
-   merged. With a final release, remove the release candidate note from
-   README.md.
+   merged. With a final release, remove the release candidate notes from
+   README.md and docs/install.md.
 4. `git tag v0.3.0 && git push origin v0.3.0` on `main`.
 
 The release workflow runs GoReleaser: archives for Linux, macOS and Windows on
@@ -108,11 +108,20 @@ are marked as such: the installers' default, Homebrew and the image's `0.3` tag
 don't move to them. Try a release locally with
 `goreleaser release --snapshot --clean`.
 
-Homebrew needs the repository `hayone1/homebrew-tap`, a deploy key with write
-access on it, and the key's private half in the secret `HOMEBREW_TAP_KEY` here;
-without the secret a release leaves the tap alone. Scoop and winget need
-repositories of their own; their configuration is commented in
-`.goreleaser.yaml`.
+### Package managers
+
+GoReleaser publishes to these for final releases, if the secret is set in this
+repository:
+
+| Package manager | Published to | Secret |
+|---|---|---|
+| Homebrew | [hayone1/homebrew-tap](https://github.com/hayone1/homebrew-tap) | `HOMEBREW_TAP_KEY`, a deploy key with write access to the tap |
+| Scoop | [hayone1/scoop-bucket](https://github.com/hayone1/scoop-bucket) | `SCOOP_BUCKET_KEY`, a deploy key with write access to the bucket |
+| winget | A pull request to `microsoft/winget-pkgs` | `WINGET_TOKEN`, a token that can push to the fork `hayone1/winget-pkgs` and open pull requests (not set up yet) |
+| AUR | `gitopsify-bin` | `AUR_KEY`, the SSH key of an AUR account (not set up yet) |
+
+mise installs from the GitHub releases and does not need any setup. The `Packages`
+workflow and the tests in the tap and bucket install the latest release every week.
 
 ## Pinned versions
 

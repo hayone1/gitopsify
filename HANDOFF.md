@@ -4,7 +4,7 @@ State as of 2026-12-25. Repo: https://github.com/hayone1/gitopsify (public since
 2026-11-07). Latest release v0.2.0 (2026-11-08), not announced: the user decides
 when. On 2026-12-25 the user accepted the plan to announce without waiting for
 the registry website, as a public alpha: the CLI is called beta; the web UI,
-server, scheduled sync and exports alpha (README "Status").
+server, scheduled sync and exports alpha (README "Project status").
 
 **v0.3.0-rc.1 is out** (2026-12-25, commit 5321d75, a pre-release: `latest` is
 still v0.2.0). It holds everything since v0.2.0: web UI, team server, remote
@@ -21,18 +21,23 @@ checks `test`, `webui` and `image`; CodeRabbit comments on those under 100 files
 
 **Before the final v0.3.0** (`main` already has fixes found while trying the rc:
 sign-in rate limit, outage on the sign-in page, the Docker command):
-0. The GHCR image package `gitopsify` is private: anonymous pulls get 401,
-   though docs/install.md lists it (Docker Hub and the chart package are
-   public). Only the user can change it, on GitHub: Packages > gitopsify >
-   Package settings > Change visibility.
-1. Let a few people run the rc on real clusters (issue form "I tried it on a
-   real cluster"); fix what they find.
-2. Homebrew: create `hayone1/homebrew-tap`, a deploy key with write access and
-   the secret `HOMEBREW_TAP_KEY` (docs/development.md, "Releasing"). Optional:
-   without them the release leaves the tap alone.
+1. Let a few people run the rc on real clusters (issue form "Feedback"); fix what they find.
+2. Package managers (docs/development.md, "Package managers"): Homebrew
+   (`hayone1/homebrew-tap`), Scoop (`hayone1/scoop-bucket`) and mise work and
+   install v0.2.0; the release workflow updates the first two for final releases
+   (untested until then; a wrong key fails the release job after the
+   GitHub release is out, which skips the chart and verify-install jobs). winget needs the user to fork microsoft/winget-pkgs,
+   sign Microsoft's CLA and set `WINGET_TOKEN`; the AUR needs their account and
+   `AUR_KEY`. Not started: Krew, homebrew-core, nixpkgs, apt/yum repositories.
 3. `scripts/set-version.sh v0.3.0`, a date in CHANGELOG.md, remove the release
-   candidate note from README.md; pull request; tag.
+   candidate notes from README.md and docs/install.md; pull request; tag.
 4. Add the chart to artifacthub.io (charts/gitopsify/artifacthub-repo.yml).
+
+**Writing style:** the user finds the old texts "too AI like". README, docs, CLI
+help and descriptions follow the rules in CLAUDE.md ("Writing"), taken from
+Velero, Flux, Helmfile, Terraformer, stern and pv-migrate. Not redone yet: the
+bodies of the longer reference docs (web-ui, configuration, scheduled-sync,
+writing-providers), the skills, and the DESIGN docs.
 
 ## Verified for v0.3.0-rc.1 (2026-12-25)
 - The published rc on a clean VM, following the docs: installer (latest and
@@ -640,7 +645,5 @@ scripts/set-version.sh vX.Y.Z && git commit -am ... && git tag vX.Y.Z && git pus
 6. Signature verification of provider releases (artifact attestations).
 
 ## Open / next
-- Package managers: Homebrew above; Scoop and winget need repositories and a
-  TAP_GITHUB_TOKEN secret, then uncomment their blocks in `.goreleaser.yaml`.
 - Optional: CI workflow for `make live` (needs an HCLOUD token secret).
 - Out of scope by design: PV data / image copying, Argo↔Flux conversion.

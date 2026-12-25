@@ -2,7 +2,7 @@ blank_issues_enabled: true
 contact_links:
   - name: Report a vulnerability
     url: https://github.com/hayone1/gitopsify/security/advisories/new
-    about: Privately, please. See SECURITY.md.
+    about: Please report security issues privately. See SECURITY.md.
   - name: Troubleshooting
     url: https://github.com/hayone1/gitopsify/blob/main/docs/troubleshooting.md
-    about: Common problems and their answers.
+    about: Common problems and questions.

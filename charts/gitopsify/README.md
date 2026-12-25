@@ -1,18 +1,20 @@
 # gitopsify
 
-[gitopsify](https://github.com/hayone1/gitopsify) turns what runs in a
-Kubernetes cluster into a GitOps repository for Argo CD, Flux or plain
-Kustomize. It can also turn other tools' live state (Grafana, ...) into
-Terraform or Crossplane. This chart runs its web UI and API for a team:
+[gitopsify](https://github.com/hayone1/gitopsify) generates GitOps repositories
+and Terraform from infrastructure that is already running, such as Kubernetes
+clusters and Grafana. This chart installs its web UI and API server.
 
-- single sign-on (OpenID Connect), with viewer, operator and admin roles per
-  cluster and tool;
-- scans, migrations and exports that run in the background, with live logs;
-- pushes to Git, an audit log, Prometheus metrics and OpenTelemetry;
-- one replica on a volume, or several on PostgreSQL.
+Features:
 
-It reads clusters and writes Git repositories. It doesn't change the
-clusters it reads, and it isn't an operator: it defines no custom resources.
+* Single sign-on with OpenID Connect
+* Viewer, operator and admin roles per cluster and tool
+* Scans, migrations and exports with live logs
+* Pushing the result to Git
+* Audit log, Prometheus metrics and OpenTelemetry
+* High availability with PostgreSQL
+
+The server only reads the clusters it is configured with. It is not an operator
+and does not install any CRDs.
 
 ## Install
 

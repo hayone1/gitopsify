@@ -1,8 +1,7 @@
 # Helm releases
 
-Apps installed with `helm install` should stay Helm charts in Git, with the
-same chart, version and values, not turn into a pile of rendered YAML. That's
-what gitopsify does by default.
+By default, gitopsify exports each Helm release as a chart with the same version and
+values.
 
 ## What gitopsify reads
 
@@ -48,8 +47,8 @@ spec:
 |---|---|
 | `auto` (default) | `chart` when the repository is known, else `vendor`, else `manifests` |
 | `chart` | Argo CD: a multi-source Application, the chart from its repository and values from Git. Flux: a HelmRelease with a HelmRepository or OCIRepository. Plain: a Kustomization with `helmCharts:` and an `apply_helm` line in the apply script |
-| `vendor` | The chart, rebuilt from the release, is written to `apps/<app>/charts/` and deployed from Git. Good for in-house charts nobody published |
-| `manifests` | The release's objects as plain manifests; Helm is gone |
+| `vendor` | The chart, rebuilt from the release, is written to `apps/<app>/charts/` and deployed from Git. Use this for in-house charts that are not published |
+| `manifests` | The release's objects as plain manifests, without Helm |
 
 Charts with subcharts can't be rebuilt from a release (Helm doesn't store the
 subcharts), so without a known repository they fall back to manifests. Hooks

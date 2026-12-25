@@ -6,17 +6,17 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 
 | Command | |
 |---|---|
-| [`gitopsify adopt`](#gitopsify-adopt) | Prepare the target for takeover: back up and remove stale Helm release records |
-| [`gitopsify bootstrap`](#gitopsify-bootstrap) | Install Argo CD or Flux in the target and point it at the generated repository |
-| [`gitopsify check`](#gitopsify-check) | Preflight the target cluster: APIs, classes, existing owners, Helm records |
-| [`gitopsify diff`](#gitopsify-diff) | Show what the first sync would change in the target cluster |
-| [`gitopsify doctor`](#gitopsify-doctor) | Check that gitopsify can reach everything a migration needs |
-| [`gitopsify export`](#gitopsify-export) | Turn a tool's live state (Grafana, ...) into Terraform or Crossplane |
-| [`gitopsify generate`](#gitopsify-generate) | Write the GitOps repository |
-| [`gitopsify init`](#gitopsify-init) | Describe a migration in gitopsify.yaml (interactive on a terminal) |
+| [`gitopsify adopt`](#gitopsify-adopt) | Back up and remove old Helm release records before a takeover |
+| [`gitopsify bootstrap`](#gitopsify-bootstrap) | Install Argo CD or Flux and connect it to the generated repository |
+| [`gitopsify check`](#gitopsify-check) | Check that the target cluster is ready |
+| [`gitopsify diff`](#gitopsify-diff) | Show what the first sync will change in the target cluster |
+| [`gitopsify doctor`](#gitopsify-doctor) | Check your tools, configuration and cluster access |
+| [`gitopsify export`](#gitopsify-export) | Export Grafana and other tools to Terraform or Crossplane |
+| [`gitopsify generate`](#gitopsify-generate) | Generate the GitOps repository |
+| [`gitopsify init`](#gitopsify-init) | Create a gitopsify.yaml |
 | [`gitopsify login`](#gitopsify-login) | Sign in to a gitopsify server |
 | [`gitopsify logout`](#gitopsify-logout) | Sign out of a gitopsify server |
-| [`gitopsify migrate`](#gitopsify-migrate) | Generate, push, check and bootstrap in one go |
+| [`gitopsify migrate`](#gitopsify-migrate) | Run generate, check and bootstrap in one command |
 | [`gitopsify provider`](#gitopsify-provider) | Find, install and inspect providers (Grafana, ...) for gitopsify export |
 | [`gitopsify provider info`](#gitopsify-provider-info) | Show what a provider reads and what it needs to connect |
 | [`gitopsify provider install`](#gitopsify-provider-install) | Install or upgrade a provider from its GitHub releases |
@@ -24,7 +24,7 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 | [`gitopsify provider remove`](#gitopsify-provider-remove) | Uninstall a provider |
 | [`gitopsify provider search`](#gitopsify-provider-search) | Search the provider index |
 | [`gitopsify rules`](#gitopsify-rules) | List the built-in exclusion rules |
-| [`gitopsify run`](#gitopsify-run) | Start and follow migrations and exports on a gitopsify server |
+| [`gitopsify run`](#gitopsify-run) | Manage runs on a gitopsify server |
 | [`gitopsify run cancel`](#gitopsify-run-cancel) | Stop a queued or working run |
 | [`gitopsify run delete`](#gitopsify-run-delete) | Delete a finished run and its files |
 | [`gitopsify run download`](#gitopsify-run-download) | Download the files a run wrote |
@@ -34,22 +34,22 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 | [`gitopsify run publish`](#gitopsify-run-publish) | Push a run's output to its Git repository |
 | [`gitopsify run start`](#gitopsify-run-start) | Start a migration, scan or export on the server |
 | [`gitopsify run wait`](#gitopsify-run-wait) | Wait for a run to end; exit 1 when it or its push failed |
-| [`gitopsify scan`](#gitopsify-scan) | Inventory the source cluster: what would be migrated, how, and what is left out |
-| [`gitopsify server`](#gitopsify-server) | Run the shared web server (single sign-on, roles, audit log) |
-| [`gitopsify server token`](#gitopsify-server-token) | Make an API token for automation |
+| [`gitopsify scan`](#gitopsify-scan) | List what will be migrated from the source cluster and what is skipped |
+| [`gitopsify server`](#gitopsify-server) | Run the web UI and API as a server for a team |
+| [`gitopsify server token`](#gitopsify-server-token) | Create an API token |
 | [`gitopsify skills`](#gitopsify-skills) | Install the gitopsify skills for AI coding agents (Claude Code, Codex, Gemini CLI, Cursor, Copilot) |
-| [`gitopsify skills install`](#gitopsify-skills-install) | Copy the skills to where your AI coding agents find them |
+| [`gitopsify skills install`](#gitopsify-skills-install) | Install the skills for your AI coding agents |
 | [`gitopsify skills list`](#gitopsify-skills-list) | List the bundled skills |
 | [`gitopsify skills show`](#gitopsify-skills-show) | Print a skill's SKILL.md |
-| [`gitopsify status`](#gitopsify-status) | Show whether Argo CD or Flux has synced every app of an environment |
-| [`gitopsify ui`](#gitopsify-ui) | Open the web UI on this machine |
+| [`gitopsify status`](#gitopsify-status) | Show the sync status of an environment's apps |
+| [`gitopsify ui`](#gitopsify-ui) | Run the web UI on your machine |
 | [`gitopsify version`](#gitopsify-version) | Print the version |
-| [`gitopsify whoami`](#gitopsify-whoami) | Show who you are on a gitopsify server, and your roles |
+| [`gitopsify whoami`](#gitopsify-whoami) | Show the signed-in user and their roles |
 | `gitopsify completion bash\|zsh\|fish\|powershell` | Shell completion scripts |
 
 ## gitopsify adopt
 
-Prepare the target for takeover: back up and remove stale Helm release records.
+Back up and remove old Helm release records before a takeover.
 
 ```text
 When Argo CD (which renders charts itself) or plain manifests take over objects
@@ -148,7 +148,7 @@ Usage: `gitopsify adopt [flags]`
 
 ## gitopsify bootstrap
 
-Install Argo CD or Flux in the target and point it at the generated repository.
+Install Argo CD or Flux and connect it to the generated repository.
 
 ```text
 Installs the pinned Argo CD or Flux release in an environment's cluster, applies
@@ -210,7 +210,7 @@ Usage: `gitopsify bootstrap [flags]`
 
 ## gitopsify check
 
-Preflight the target cluster: APIs, classes, existing owners, Helm records.
+Check that the target cluster is ready.
 
 ```text
 Checks an environment's cluster against what would be deployed to it:
@@ -317,7 +317,7 @@ Usage: `gitopsify check [flags]`
 
 ## gitopsify diff
 
-Show what the first sync would change in the target cluster.
+Show what the first sync will change in the target cluster.
 
 ```text
 Server-side dry-runs every generated object against an environment's cluster
@@ -424,7 +424,7 @@ Usage: `gitopsify diff [flags]`
 
 ## gitopsify doctor
 
-Check that gitopsify can reach everything a migration needs.
+Check your tools, configuration and cluster access.
 
 ```text
 Checks, without changing anything:
@@ -555,7 +555,7 @@ Usage: `gitopsify doctor [flags]`
 
 ## gitopsify export
 
-Turn a tool's live state (Grafana, ...) into Terraform or Crossplane.
+Export Grafana and other tools to Terraform or Crossplane.
 
 ```text
 Reads what a tool holds through a provider (see "gitopsify provider") and writes
@@ -616,7 +616,7 @@ Usage: `gitopsify export [provider] [flags]`
 
 ## gitopsify generate
 
-Write the GitOps repository.
+Generate the GitOps repository.
 
 ```text
 Runs the whole pipeline against the source cluster and writes the repository.
@@ -782,7 +782,7 @@ Usage: `gitopsify generate [flags]`
 
 ## gitopsify init
 
-Describe a migration in gitopsify.yaml (interactive on a terminal).
+Create a gitopsify.yaml.
 
 ```text
 Writes gitopsify.yaml. On a terminal it asks for the source cluster, the
@@ -953,7 +953,7 @@ Usage: `gitopsify logout [name] [flags]`
 
 ## gitopsify migrate
 
-Generate, push, check and bootstrap in one go.
+Run generate, check and bootstrap in one command.
 
 ```text
 Runs the whole migration for one environment:
@@ -1212,7 +1212,7 @@ Usage: `gitopsify rules [flags]`
 
 ## gitopsify run
 
-Start and follow migrations and exports on a gitopsify server.
+Manage runs on a gitopsify server.
 
 ```text
 Runs migrations, scans and exports on a gitopsify server instead of this machine:
@@ -1407,7 +1407,7 @@ Usage: `gitopsify run wait <id> [flags]`
 
 ## gitopsify scan
 
-Inventory the source cluster: what would be migrated, how, and what is left out.
+List what will be migrated from the source cluster and what is skipped.
 
 Usage: `gitopsify scan [flags]`
 
@@ -1475,7 +1475,7 @@ Usage: `gitopsify scan [flags]`
 
 ## gitopsify server
 
-Run the shared web server (single sign-on, roles, audit log).
+Run the web UI and API as a server for a team.
 
 ```text
 Runs gitopsify's web UI and API for a team: people sign in with OpenID Connect
@@ -1498,7 +1498,7 @@ Usage: `gitopsify server [flags]`
 
 ## gitopsify server token
 
-Make an API token for automation.
+Create an API token.
 
 ```text
 Prints a new API token and the spec.auth.tokens entry that admits it. The server
@@ -1537,7 +1537,7 @@ users as an extension (gemini extensions install https://github.com/hayone1/gito
 
 ## gitopsify skills install
 
-Copy the skills to where your AI coding agents find them.
+Install the skills for your AI coding agents.
 
 ```text
 Copies every gitopsify skill into the skills directory of the chosen agents,
@@ -1585,7 +1585,7 @@ Usage: `gitopsify skills show <skill> [flags]`
 
 ## gitopsify status
 
-Show whether Argo CD or Flux has synced every app of an environment.
+Show the sync status of an environment's apps.
 
 ```text
 Reads the Argo CD Applications, or the Flux Kustomizations and HelmReleases, that
@@ -1639,7 +1639,7 @@ Usage: `gitopsify status [flags]`
 
 ## gitopsify ui
 
-Open the web UI on this machine.
+Run the web UI on your machine.
 
 ```text
 Starts the web UI on localhost for you alone and opens it in the browser. It uses
@@ -1676,7 +1676,7 @@ Usage: `gitopsify version [flags]`
 
 ## gitopsify whoami
 
-Show who you are on a gitopsify server, and your roles.
+Show the signed-in user and their roles.
 
 ```text
 Asks the current gitopsify server (or --remote) who you are signed in as and

@@ -200,7 +200,7 @@ something doesn't sync, use the `gitopsify-troubleshoot` skill.
 | Create the remote repository, protect branches, add deploy keys | Every host differs, and it needs org permissions | `gitopsify-git-remote` skill |
 | Install operators, CSI drivers, ingress controllers in the target | Platform choices, often owned by another team | Their Helm charts or the platform's add-on mechanism |
 | Load Secret values into Vault or a cloud secret manager | Needs secret-manager credentials gitopsify never holds | `gitopsify-secrets` skill |
-| Copy persistent volume data and images | Out of scope: data moves with Velero or `crane transfer-pvc`, images with registry replication | Plan it with the person; do it before cutover |
+| Copy persistent volume data and images | Out of scope: data moves with pv-migrate, `crane transfer-pvc` or Velero, images with registry replication | Plan it with the person; do it before cutover |
 | DNS, certificates, load balancer IPs, firewall rules | Outside Kubernetes | Note them as cutover tasks |
 | Enable pruning after a takeover | A judgement call once the first syncs are proven | `gitopsify-takeover` skill |
 

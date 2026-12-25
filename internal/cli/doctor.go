@@ -40,7 +40,7 @@ func newDoctor(o *options) *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Check that gitopsify can reach everything a migration needs",
+		Short: "Check your tools, configuration and cluster access",
 		Long: `Checks, without changing anything:
   - the configuration file
   - the tools gitopsify calls: git, helm, kubectl or kustomize, sops

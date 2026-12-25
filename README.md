@@ -1,170 +1,212 @@
 # gitopsify
 
-**Turn what runs in a Kubernetes cluster into a GitOps repository.**
+[![CI](https://github.com/hayone1/gitopsify/actions/workflows/ci.yml/badge.svg)](https://github.com/hayone1/gitopsify/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/hayone1/gitopsify)](https://github.com/hayone1/gitopsify/releases)
+[![License](https://img.shields.io/github/license/hayone1/gitopsify)](LICENSE)
 
-Your `test` cluster was built by hand with `kubectl`, Helm and a dashboard or
-two. Now you want `uat` and `prod` built from Git by Argo CD or Flux, or you
-want Argo CD or Flux to take over the cluster that already exists. gitopsify
-reads the live cluster and writes that repository for you:
+`gitopsify` is a CLI tool that generates GitOps repositories and Terraform from
+infrastructure that is already running.
 
-- **Clean manifests**, without status, runtime metadata, server-side defaults
-  or values the cluster allocated.
-- **Only what belongs in Git.** System objects, controller-generated objects
-  and platform add-ons are left out, and every exclusion comes with a reason.
-- **Helm stays Helm.** Releases become charts with their versions and values,
-  even though Helm never recorded where the chart came from.
-- **The right order.** CRDs before custom resources, operators before what they
-  serve: Argo CD sync waves or Flux `dependsOn`.
-- **No plain-text Secrets in Git.** Sealed Secrets, SOPS, External Secrets, or
-  local files you apply yourself.
-- **Every environment.** Overlays per environment or a repository per
-  environment, with transforms for hostnames, registries, storage classes and
-  more.
-- **All the way, if you want.** Check the target, preview the first sync,
-  install Argo CD or Flux and watch it sync.
+Point it at a Kubernetes cluster and it writes a Git repository for Argo CD,
+Flux or plain Kustomize. Point it at a tool like Grafana and it writes Terraform
+or Crossplane configuration that imports the existing resources.
 
-```text
- live cluster ──► gitopsify ──► Git repository ──► Argo CD / Flux ──► uat, prod, ...
+You can use it to:
+
+* Rebuild a cluster that was set up by hand as a new `uat` or `prod` cluster.
+* Move an existing cluster to Argo CD or Flux without redeploying everything.
+* Manage an existing Grafana (folders, dashboards, alerts, teams) with Terraform or Crossplane.
+* Open a pull request from CI when somebody changes a cluster by hand.
+
+![gitopsify scan](docs/images/scan.gif)
+
+## Features
+
+* Removes status, runtime metadata, defaults and cluster-assigned values from manifests
+* Skips system objects, objects created by controllers and platform add-ons, and lists everything it skipped with the reason
+* Keeps Helm releases as charts with their version and values
+* Orders CRDs, operators and workloads using Argo CD sync waves or Flux `dependsOn`
+* Handles Secrets with Sealed Secrets, SOPS or External Secrets, or keeps them out of the repository
+* Generates multiple environments, with transforms for hostnames, registries, storage classes and more
+* Checks the target cluster, shows a diff of the first sync, and can install Argo CD or Flux for you
+* Exports other tools to Terraform or Crossplane through [providers](docs/providers.md)
+* Includes a [web UI](docs/web-ui.md) that runs locally or as a server for a team
+
+## Project status
+
+gitopsify is a young project. Try it on a test cluster first, and review the
+generated files before you push them.
+
+| Component | Status |
+|---|---|
+| `scan`, `generate`, `check`, `diff`, `bootstrap`, `migrate` | Beta. Changes to the configuration format are listed in the changelog. |
+| Web UI, server, `login`, `run`, scheduled sync, `export`, provider protocol | Alpha. May change in any minor release. |
+
+> **Note:** v0.3.0 is currently a release candidate. The commands below install
+> v0.2.0, which does not include the web UI, the server, `login`, `run` or
+> scheduled sync. See the [installation docs](docs/install.md) to install a
+> release candidate. For the Helm chart, pass `--version`.
+
+gitopsify is tested weekly on Kubernetes 1.34 to 1.37. The Argo CD (3.5) and Flux
+(2.9) tests run on 1.37. Older versions may work but are not tested.
+
+## Installation
+
+Homebrew (macOS and Linux):
+
+```sh
+brew install hayone1/tap/gitopsify
 ```
 
-## Status
+Scoop (Windows):
 
-> This page describes v0.3.0, which isn't final yet. The commands below install
-> the latest final release, v0.2.0, without the web UI, `login`, `run` and
-> scheduled sync. To try those, install a v0.3.0 release candidate from the
-> [releases](https://github.com/hayone1/gitopsify/releases) by its version
-> ([how](docs/install.md)); for the chart, add `--version` to `helm install`.
+```powershell
+scoop bucket add hayone1 https://github.com/hayone1/scoop-bucket
+scoop install gitopsify
+```
 
-gitopsify is young: read what it writes (`MIGRATION_REPORT.md`, the diff)
-before you push it, and try a test cluster first.
+mise (macOS, Linux and Windows):
 
-| | |
-|---|---|
-| **Beta** | The CLI: `scan`, `generate`, `check`, `diff`, `bootstrap`, `migrate`. Configuration files keep working between minor versions, or the changelog says how to change them. |
-| **Alpha** | The web UI and team server, `login` and `run`, scheduled sync, `export` and the provider protocol. Anything may change between minor versions. |
+```sh
+mise use -g github:hayone1/gitopsify
+```
 
-Every week the tests run on real clusters: reading, generating and applying on
-Kubernetes 1.34 to 1.37, and syncing with Argo CD 3.5 and Flux 2.9 on 1.37.
-Older versions may work but aren't tested. What changed is in
-the [changelog](CHANGELOG.md). Found a problem?
-[Open an issue](https://github.com/hayone1/gitopsify/issues/new/choose), or
-report a vulnerability [privately](SECURITY.md).
-
-## Install
+Install script (macOS and Linux):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh
 ```
 
-Windows: `irm https://raw.githubusercontent.com/hayone1/gitopsify/main/install.ps1 | iex`.
-Docker: `docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro hayone/gitopsify scan`.
-Debian, RPM, Alpine and Arch packages, archives and `go install` are in
-[docs/install.md](docs/install.md).
-
-## Try it
-
-![gitopsify scan](docs/images/scan.gif)
+Docker:
 
 ```sh
-gitopsify doctor                         # can gitopsify reach your cluster?
-gitopsify scan                           # what would be migrated, and what is left out
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro hayone/gitopsify scan
+```
+
+There are also `.deb`, `.rpm`, `.apk` and Arch Linux packages, a PowerShell
+install script and `go install`. See [Installation](docs/install.md).
+
+## Quick start
+
+Check that gitopsify can reach your cluster, then see what it would export:
+
+```sh
+gitopsify doctor
+gitopsify scan
+```
+
+Generate a repository for Argo CD:
+
+```sh
 gitopsify generate --tool argocd --env uat=uat-cluster \
   --repo-url https://github.com/acme/platform-gitops.git
 ```
 
-Then read `gitops/MIGRATION_REPORT.md`, push the repository, and:
+The files are written to `gitops/`. Read `gitops/MIGRATION_REPORT.md`, push the
+repository, and then roll it out to the new cluster:
 
 ```sh
-gitopsify check --env uat                # is the target ready?
-gitopsify diff --env uat                 # what will the first sync change?
-gitopsify bootstrap --env uat --wait     # install Argo CD and let it sync
+gitopsify check --env uat               # check the target cluster
+gitopsify diff --env uat                # show what the first sync will change
+gitopsify bootstrap --env uat --wait    # install Argo CD and wait for the apps
 ```
 
-[Getting started](docs/getting-started.md) walks through a whole migration, and
-[examples](docs/examples.md) has recipes for most situations.
+The [getting started guide](docs/getting-started.md) goes through a full
+migration. See [examples](docs/examples.md) for other setups.
 
-## Beyond Kubernetes: Grafana and other tools
-
-Providers read other tools and `gitopsify export` writes Terraform or Crossplane
-that manages what they hold: a Grafana with three organizations becomes three
-Terraform workspaces (or Kustomizations) whose first plan imports everything
-and changes nothing.
+### Export Grafana to Terraform or Crossplane
 
 ```sh
 gitopsify provider install grafana
-gitopsify export                         # asks; or: gitopsify export grafana --no-input
+gitopsify export
 ```
 
-More in [docs/providers.md](docs/providers.md); to support another tool, see
-[docs/writing-providers.md](docs/writing-providers.md).
+Every organization gets its own Terraform root module or Kustomization. The
+generated Terraform contains `import` blocks, so the first plan imports the
+existing resources instead of creating new ones. Support for other tools is added
+through [providers](docs/providers.md), and you can
+[write your own](docs/writing-providers.md).
 
-## In the browser, for you or your team
+### Web UI
 
-![A migration in the web UI: pick the apps, choose the target, review, generate, browse the files and push](docs/images/web-ui.gif)
+![Migrating a namespace in the web UI](docs/images/web-ui.gif)
+
+Run it on your machine:
 
 ```sh
-gitopsify ui                             # on your machine: your kubeconfig, signed in
-helm install gitopsify oci://ghcr.io/hayone1/charts/gitopsify -f values.yaml   # for a team
-gitopsify login gitopsify.acme.io        # then: gitopsify run start --follow
+gitopsify ui
 ```
 
-The web UI scans, picks apps, configures and pushes migrations, and exports
-tools, with single sign-on (Keycloak, Okta, Entra ID, Dex...), roles per
-cluster and tool, an audit log, and PostgreSQL for several replicas. The same
-CLI runs migrations on the server (`gitopsify login`, `gitopsify run`). More in
-[docs/web-ui.md](docs/web-ui.md).
-
-## With an AI coding agent
-
-gitopsify ships skills that guide Claude Code, Codex, Gemini CLI, Cursor or
-GitHub Copilot through a migration with you, including the parts gitopsify
-leaves to people: creating the repository on GitHub, GitLab, Azure DevOps or
-Bitbucket, deploy keys, installing controllers and loading Secrets.
+Or install it for a team with Helm:
 
 ```sh
-gitopsify skills install                 # Codex, Gemini CLI, Cursor, Copilot, Claude Code
+helm install gitopsify oci://ghcr.io/hayone1/charts/gitopsify -f values.yaml
 ```
 
-In Claude Code: `/plugin marketplace add hayone1/gitopsify`, then
-`/plugin install gitopsify@gitopsify`. In Gemini CLI:
-`gemini extensions install https://github.com/hayone1/gitopsify`.
-More in [docs/ai-agents.md](docs/ai-agents.md).
+The server supports single sign-on (OIDC), roles per cluster and tool, audit logs
+and high availability with PostgreSQL. You can also use it from the CLI with
+`gitopsify login` and `gitopsify run`. See the [web UI docs](docs/web-ui.md).
+
+### AI coding agents
+
+gitopsify comes with skills for Claude Code, Codex, Gemini CLI, Cursor and GitHub
+Copilot:
+
+```sh
+gitopsify skills install
+```
+
+See [AI agents](docs/ai-agents.md) for details and for the Claude Code and Gemini
+CLI plugins.
 
 ## Documentation
 
 | | |
 |---|---|
-| [Getting started](docs/getting-started.md) | A first migration, step by step |
-| [Examples](docs/examples.md) | Recipes: scopes, tools, environments, Secrets, access, CI, Docker |
-| [How it works](docs/concepts.md) | Cleaning, exclusions, apps, ordering, output |
-| [Cluster access](docs/authentication.md) | EKS, GKE, AKS, OpenShift, k3s, tokens, CI |
-| [Helm releases](docs/helm.md) | Charts, repositories, drift |
-| [Secrets](docs/secrets.md) | Keeping credentials out of Git |
-| [Environments and transforms](docs/environments.md) | uat, prod and what differs between them |
-| [Argo CD, Flux or plain Kustomize](docs/gitops-tools.md) | What gets generated and how to bootstrap |
-| [Taking over a running cluster](docs/takeover.md) | GitOps for the cluster you already have |
-| [Scheduled sync](docs/scheduled-sync.md) | A CronJob or CI job that opens a pull request when the cluster changes |
-| [Grafana and other tools](docs/providers.md) | Terraform and Crossplane from a tool's live state |
-| [Writing a provider](docs/writing-providers.md) | Support another tool |
-| [Web UI](docs/web-ui.md) | `gitopsify ui`, and the team server: sign-in, roles, audit, Helm, high availability, `gitopsify login` and `run` |
-| [Observability](docs/observability.md) | OpenTelemetry traces, metrics and logs from the CLI and the server |
-| [AI agents](docs/ai-agents.md) | Skills and plugins |
-| [Troubleshooting](docs/troubleshooting.md) | Common problems and answers |
-| [Configuration reference](docs/configuration.md) | Every field of `gitopsify.yaml` |
-| [Command reference](docs/commands.md) | Every command and flag |
-| [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) | |
-| [Design](docs/DESIGN.md) · [Providers design](docs/DESIGN-providers.md) · [Web UI design](docs/DESIGN-webui.md) · [Development](docs/development.md) | For contributors |
+| [Getting started](docs/getting-started.md) | Migrate a cluster step by step |
+| [Installation](docs/install.md) | All installation methods, and how to verify a download |
+| [Examples](docs/examples.md) | Common setups and options |
+| [Concepts](docs/concepts.md) | How objects are cleaned, filtered, grouped and ordered |
+| [Cluster access](docs/authentication.md) | EKS, GKE, AKS, OpenShift, k3s, tokens and CI |
+| [Helm releases](docs/helm.md) | How Helm releases are exported |
+| [Secrets](docs/secrets.md) | Sealed Secrets, SOPS, External Secrets and others |
+| [Environments](docs/environments.md) | Multiple environments and transforms |
+| [GitOps tools](docs/gitops-tools.md) | Output for Argo CD, Flux and Kustomize |
+| [Takeover](docs/takeover.md) | Use GitOps for a cluster you already have |
+| [Scheduled sync](docs/scheduled-sync.md) | Open pull requests from a CronJob or CI |
+| [Providers](docs/providers.md) | Export Grafana and other tools |
+| [Writing a provider](docs/writing-providers.md) | Add support for another tool |
+| [Web UI](docs/web-ui.md) | Run the web UI locally or for a team |
+| [Observability](docs/observability.md) | OpenTelemetry traces, metrics and logs |
+| [AI agents](docs/ai-agents.md) | Agent skills and plugins |
+| [Troubleshooting](docs/troubleshooting.md) | Common problems and questions |
+| [Configuration](docs/configuration.md) | `gitopsify.yaml` reference |
+| [Commands](docs/commands.md) | CLI reference |
 
-Example output for every mode, generated from [a real cluster](testdata/clusters/clickops.yaml),
-is in [testdata/golden](testdata/golden).
+[testdata/golden](testdata/golden) has example output for each mode, generated
+from [this cluster](testdata/clusters/clickops.yaml).
 
-## What it doesn't do
+## Limitations
 
-gitopsify moves configuration, not data: persistent volume contents and
-container images stay where they are (use Velero or `crane transfer-pvc`, and
-registry replication). Objects already managed by Argo CD, Flux or Config Sync
-are left alone, since their source is already Git.
+gitopsify does not copy volume data or container images. To migrate persistent
+volumes, use [pv-migrate](https://github.com/utkuozdemir/pv-migrate),
+[`crane transfer-pvc`](https://github.com/migtools/crane) or
+[Velero](https://velero.io). For images, use your registry's replication.
+
+Objects that are already managed by Argo CD, Flux or Config Sync are skipped by
+default.
+
+## Contributing
+
+Bug reports, feature requests and pull requests are welcome. If you tried
+gitopsify on a real cluster, please
+[tell us how it went](https://github.com/hayone1/gitopsify/issues/new/choose).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test, and
+[docs/development.md](docs/development.md) and [docs/DESIGN.md](docs/DESIGN.md)
+for how the project is organized. Please report security issues
+[privately](SECURITY.md).
 
 ## License
 
-[Apache 2.0](LICENSE)
+[Apache License 2.0](LICENSE)

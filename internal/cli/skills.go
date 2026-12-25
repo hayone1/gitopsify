@@ -137,7 +137,7 @@ func newSkillsInstall(o *options) *cobra.Command {
 	var dir string
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Copy the skills to where your AI coding agents find them",
+		Short: "Install the skills for your AI coding agents",
 		Long: `Copies every gitopsify skill into the skills directory of the chosen agents,
 replacing earlier versions of the gitopsify skills and leaving other skills
 alone. By default they go to your home directory for the agents most people

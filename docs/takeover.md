@@ -1,8 +1,8 @@
 # Taking over a running cluster
 
-Sometimes there is no new cluster: you want Argo CD or Flux to manage the
-cluster you already have, without an outage. gitopsify's takeover mode makes
-the first sync a no-op, apart from changes you agreed to.
+This guide explains how to manage an existing cluster with Argo CD or Flux, without
+downtime. The goal is that the first sync does not change anything, except for changes
+you have reviewed.
 
 ## 1. Generate with `--adopt`
 
@@ -22,23 +22,24 @@ gitopsify generate --context prod --env prod=prod --tool argocd --adopt --repo-u
 - puts Flux's Helm drift detection in `warn` mode;
 - skips portability warnings, since the environment doesn't change.
 
-## 2. Make the diff clean
+## 2. Review the diff
 
 ```sh
 gitopsify diff --env prod
 ```
 
 `diff` server-side dry-runs every generated object against the cluster, as a
-new field manager, exactly like the first sync will. Every `~` line needs an
-explanation. The usual one is Helm drift: someone changed a chart's object by
-hand, and Git would reset it. Keep the change by moving it into the values, or
-accept the reset. Iterate until the diff shows only what you expect. In CI,
+new field manager, exactly like the first sync will. Check every
+`~` line. The most common cause is Helm drift, where someone changed an object of a
+chart by hand and the sync would reset it. To keep the change, add it to the values.
+Repeat until the diff only shows changes you expect. In CI,
 `--exit-code` fails when anything would change.
 
-## 3. Retire stale Helm records
+## 3. Remove old Helm records
 
-Argo CD renders charts itself, so Helm's own release records go stale, and a
-later `helm upgrade` from someone's laptop would fight Argo CD:
+Argo CD renders charts itself and does not update Helm's release records. If someone
+later runs `helm upgrade`, it would conflict with Argo CD. To prevent this, back up
+and delete the records:
 
 ```sh
 gitopsify adopt --env prod --dry-run
@@ -71,7 +72,7 @@ on, deleting a file from Git deletes the object.
 
 ## Rolling back
 
-Nothing was deleted, so rolling back is cheap: stop the GitOps tool
+No workloads were deleted, so you only need to stop the GitOps tool
 (`argocd app set <app> --sync-policy none`, or `flux suspend kustomization
 --all`) and, if Helm should manage a release again, restore its records from
 `.gitopsify-backup/helm-records` with `kubectl apply -f`.

@@ -23,7 +23,7 @@ func newInit(o *options) *cobra.Command {
 	var file string
 	cmd := &cobra.Command{
 		Use:   "init",
-		Short: "Describe a migration in gitopsify.yaml (interactive on a terminal)",
+		Short: "Create a gitopsify.yaml",
 		Long: `Writes gitopsify.yaml. On a terminal it asks for the source cluster, the
 namespaces, the GitOps tool and pattern, the environments and the Secret
 strategy; otherwise (or with --no-input) it uses the flags. Every other command

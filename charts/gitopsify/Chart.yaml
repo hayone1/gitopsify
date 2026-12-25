@@ -1,6 +1,6 @@
 apiVersion: v2
 name: gitopsify
-description: gitopsify's web UI for teams - turn running clusters into GitOps repositories, with single sign-on, roles per cluster and an audit log
+description: Web UI and API server for gitopsify, which generates GitOps repositories and Terraform from running clusters and tools
 type: application
 version: 0.3.0-rc.1
 appVersion: "0.3.0-rc.1"

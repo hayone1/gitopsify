@@ -19,8 +19,8 @@ them.
 | UC7 | **Multi-environment layout** | One source cluster | Overlays per environment, or one repo per environment |
 | UC8 | **Inventory / audit** | A cluster | A report of what is not yet in Git and why |
 
-Out of scope: copying persistent volume data (use Velero or
-`crane transfer-pvc`), copying container images between registries (the
+Out of scope: copying persistent volume data (use Velero,
+pv-migrate or `crane transfer-pvc`), copying container images between registries (the
 `image` transform rewrites references, it does not copy), and translating
 between Argo CD and Flux (objects already managed by either are skipped by
 default and reported).

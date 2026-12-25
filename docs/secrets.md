@@ -1,10 +1,13 @@
 # Secrets
 
-Secret values never go into Git in plain text unless you explicitly ask for it.
-Every Secret that isn't migrated as-is shows up under **Secrets that need
-action** in `MIGRATION_REPORT.md`, with what to do about it.
+gitopsify does not write Secret values to Git in plain text unless you explicitly
+enable it. This applies to Secret objects. Passwords in Helm values are written as they
+are, with a warning. See [Helm releases](helm.md#credentials-in-values).
 
-## Pick a strategy
+Secrets that you need to do something about are listed under "Secrets that
+need action" in `MIGRATION_REPORT.md`.
+
+## Strategies
 
 | `--secrets` | What you get | What the target needs |
 |---|---|---|
@@ -15,10 +18,10 @@ action** in `MIGRATION_REPORT.md`, with what to do about it.
 | `external-secrets` | An `ExternalSecret` per Secret; the values in `.secrets/external-secrets/` for you to load into your secret manager | External Secrets Operator and a store |
 | `plain` | The Secret as it is (needs `--allow-plain-secrets`) | Nothing. Only for values that aren't secret |
 
-Which one?
+How to choose:
 
-- **No secret manager, any GitOps tool**: `sealed-secrets`. Nothing external to
-  run, and each environment can only decrypt its own Secrets.
+- **No secret manager**: `sealed-secrets`. It works with any GitOps tool, and each
+  environment can only decrypt its own Secrets.
 - **AWS Secrets Manager, Google Secret Manager, Azure Key Vault or Vault in
   place**: `external-secrets`. Git holds references only.
 - **Flux, and you already use age or a KMS**: `sops`.
@@ -113,10 +116,10 @@ Apply them once their namespaces exist; pods that need them wait and start
 when they appear. Pull secrets (`kubernetes.io/dockerconfigjson`) first,
 otherwise nothing can pull its image.
 
-## Hygiene
+## Cleaning up
 
 - Delete `.secrets/` once the values are where they belong.
 - Values copied to a laptop count as exposed under strict policies; rotate them
   after the migration.
-- Never `git add -f` anything in `.secrets/`; the generated `.gitignore` keeps
-  it out for a reason.
+- Do not commit `.secrets/`. It contains the values in plain text. The generated
+  `.gitignore` excludes it.

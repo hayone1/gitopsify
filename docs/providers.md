@@ -1,21 +1,20 @@
-# Grafana and other tools: Terraform and Crossplane
+# Providers
 
-Clusters aren't the only thing built by hand. `gitopsify export` reads the
-live state of other tools through **providers** and writes it as Terraform (or
-OpenTofu) and Crossplane configuration that manages the same objects:
+`gitopsify export` reads the configuration of tools such as Grafana and generates
+Terraform (or OpenTofu) and Crossplane configuration for it. Support for each tool is
+added by a provider.
 
 ```text
  Grafana, ... ──► provider ──► gitopsify export ──► terraform/  (one root module per organization)
                                                 └─► crossplane/ (one Kustomization per organization)
 ```
 
-The first plan imports everything and changes nothing; from then on the tool
-is managed as code.
+The generated Terraform imports the existing objects, so the first plan does not
+create or change them.
 
-## Providers
+## Installing a provider
 
-A provider is a small program, `gitopsify-provider-<name>`, published in its
-own repository. Find and install one:
+A provider is a separate binary named `gitopsify-provider-<name>`:
 
 ```sh
 gitopsify provider search                 # what the provider index lists
@@ -28,8 +27,8 @@ gitopsify provider list                   # what's installed (and on your PATH)
 the release's checksums, makes sure it runs, and only then replaces the
 installed version. It uses `GITHUB_TOKEN` (or `GH_TOKEN`) when set, for private
 repositories and GitHub's rate limits. Providers not in the index install by
-source: `gitopsify provider install acme/keycloak`. Providers run with your
-rights, like any program you install: install the ones you trust.
+source: `gitopsify provider install acme/keycloak`. Providers run
+with your permissions, so only install providers you trust.
 
 | Provider | Reads | Repository |
 |---|---|---|
@@ -137,7 +136,7 @@ policy) unless you add it.
 
 ## Secrets
 
-No secret value goes into a tracked file, ever:
+Secret values are never written to files that are tracked by Git:
 
 - Values the tool returns (a Slack webhook URL, a webhook password) become
   sensitive Terraform variables and Kubernetes Secrets referenced by
@@ -174,7 +173,7 @@ files go away.
 ## Exporting again
 
 Run the same export again to pick up what changed in the tool; the
-configuration follows. It's built to be safe to repeat:
+configuration follows. When you export again:
 
 - Names stay the same when objects are renamed (they're recorded in
   `.gitopsify/export.json`), so a renamed dashboard doesn't become a new

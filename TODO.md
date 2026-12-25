@@ -38,9 +38,8 @@ work and its next steps; move items there when work on them starts.
 
 ## Distribution
 
-- [ ] Homebrew tap: create `hayone1/homebrew-tap` and the `HOMEBREW_TAP_KEY`
-  secret (docs/development.md, "Releasing"); the release does the rest. Then
-  add `brew install hayone1/tap/gitopsify` to README.md and docs/install.md.
-- [ ] Scoop bucket and winget (repositories, `TAP_GITHUB_TOKEN`, the blocks in
-  `.goreleaser.yaml`).
+- [x] Homebrew tap, Scoop bucket, mise.
+- [ ] winget and the AUR: configured in `.goreleaser.yaml`, waiting for the
+  user's accounts (docs/development.md, "Package managers").
+- [ ] Krew, homebrew-core, nixpkgs, Chocolatey, apt and yum repositories.
 - [ ] CI workflow for `make live` (needs an HCLOUD token secret).

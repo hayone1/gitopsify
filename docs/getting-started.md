@@ -1,12 +1,13 @@
 # Getting started
 
-This guide takes one realistic case from start to finish: a `test` cluster that
-people built by hand, and a new `uat` cluster that should be built from Git by
-Argo CD. It takes about half an hour. Nothing changes in any cluster until step
-7, and gitopsify never changes the cluster it reads from.
+In this guide you will migrate a `test` cluster that was set up by hand to a new
+`uat` cluster managed by Argo CD. It takes about 30 minutes.
 
-Swap in your own names as you go. For Flux, replace `--tool argocd` with
-`--tool flux`; everything else is the same.
+gitopsify only reads from the source cluster. The target cluster is not changed
+until step 7.
+
+To use Flux instead of Argo CD, replace `--tool argocd` with `--tool flux`. The
+other steps are the same.
 
 ## 1. Install and check access
 
@@ -15,20 +16,20 @@ curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh |
 gitopsify doctor --context test --env uat=uat
 ```
 
-`doctor` connects to both clusters and tells you how you authenticate, who the
-clusters think you are, and whether you have enough permissions: read access
-to everything in `test`, cluster-admin in `uat` for installing Argo CD later.
-If something is red, [Cluster access](authentication.md) explains every
-platform and error.
+`doctor` connects to both clusters and shows which user you are authenticated as
+and whether you have the required permissions. You need read access to all resources
+in `test`, and cluster-admin in `uat` to install Argo CD. If a check fails, see
+[Cluster access](authentication.md).
 
-## 2. Describe the migration
+## 2. Create a configuration file
 
-You can pass everything as flags, but a small `gitopsify.yaml` is easier to
-review and re-run. `gitopsify init` asks a few questions and writes it:
+You can pass all options as flags, but we recommend a `gitopsify.yaml` so that you
+can review the options and run the migration again. `gitopsify init` creates one for
+you:
 
 ![gitopsify init](images/init.gif)
 
-Or write it yourself:
+You can also write it by hand:
 
 ```yaml
 apiVersion: gitopsify.io/v1alpha1
@@ -56,7 +57,7 @@ spec:
 Every command reads `gitopsify.yaml` from the current directory, and flags
 override it. [Configuration](configuration.md) lists every field.
 
-## 3. See what would be migrated
+## 3. Scan the cluster
 
 ```sh
 gitopsify scan --show-excluded
@@ -73,8 +74,8 @@ gitopsify scan --show-excluded
 - **Warnings**: things to look at, such as an object someone edited after
   `helm install`, or a workload pinned to a node that won't exist in `uat`.
 
-Adjust `gitopsify.yaml` and scan again until the result looks like your
-system. [How it works](concepts.md) explains the decisions behind the output.
+Adjust `gitopsify.yaml` and scan again until you are happy with the result. See
+[Concepts](concepts.md) for how gitopsify decides what to include.
 
 ## 4. Generate the repository
 
@@ -100,40 +101,40 @@ gitops/
         └── apps/*.yaml        one Application per app, in sync waves
 ```
 
-**Read `MIGRATION_REPORT.md` now.** It lists the Secrets you still need to
-create, every warning, and every excluded object. Fix what you can in
-`gitopsify.yaml` and generate again; generating is cheap, and files you add to
-`gitops/` by hand survive.
+Read `MIGRATION_REPORT.md` before you continue. It lists the Secrets you need to
+create, all warnings and all excluded objects. You can change `gitopsify.yaml` and
+run `generate` as often as you like. Files that you added to `gitops/` yourself are
+kept.
 
-## 5. Push it
+## 5. Push the repository
 
-Create an empty repository on your Git host, then:
+Create an empty repository on your Git host, then run:
 
 ```sh
 gitopsify generate --push
 ```
 
-gitopsify pushes with your own Git credentials. Creating the repository,
-protecting `main` and creating a read-only deploy key are up to you; the
-`gitopsify-git-remote` [agent skill](ai-agents.md) has the commands for GitHub,
-GitLab, Azure DevOps, Bitbucket and others.
+gitopsify uses your own Git credentials to push. You need to create the
+repository, branch protection and a read-only deploy key yourself. The `gitopsify-git-remote`
+[agent skill](ai-agents.md) has the commands for GitHub, GitLab, Azure DevOps,
+Bitbucket and others.
 
-## 6. Check the target
+## 6. Check the target cluster
 
 ```sh
 gitopsify check --env uat
 gitopsify diff --env uat
 ```
 
-`check` compares what will be deployed with what `uat` offers: API versions,
-StorageClasses and IngressClasses, controllers for Sealed Secrets or External
-Secrets, objects that already exist. Fix every error before going on.
+`check` verifies that `uat` has the API versions, StorageClasses, IngressClasses and
+Secret controllers that the apps need, and lists objects that already exist. Fix all
+errors before you continue.
 
 `diff` dry-runs every object against `uat` and shows what the first sync would
 create or change. On a new cluster it is mostly `+`; on a cluster that already
 runs these apps it should be nearly empty.
 
-## 7. Bootstrap
+## 7. Install Argo CD
 
 ```sh
 gitopsify bootstrap --env uat --ssh-key deploy-key --known-hosts known_hosts --wait
@@ -145,20 +146,21 @@ is synced and healthy. For an HTTPS repository use `--git-token` instead of
 `--ssh-key`. If your organization already runs Argo CD, skip `bootstrap` and
 apply `root.yaml` to it yourself.
 
-## 8. Watch it
+## 8. Check the status
 
 ```sh
 gitopsify status --env uat
 ```
 
-From now on, changes go through Git. To add `prod`, add it to `environments`,
-generate again, and repeat steps 6 to 8.
+From now on you make changes in Git. To add a `prod` cluster, add it to
+`environments`, run `generate` again and repeat steps 6 to 8.
 
-## Shortcuts
+## Tips
 
-- `gitopsify migrate` runs generate, push, check and bootstrap in one go.
+- `gitopsify migrate` runs `generate`, `check` and `bootstrap` in one command. Add
+  `--push` to push the repository as well.
 - `gitopsify generate -i` lets you pick apps from a list.
-- `--tool none` stops at clean Kustomize apps with an `apply-<env>.sh` script,
-  for any other deployment tool.
+- `--tool none` generates Kustomize apps and an `apply-<env>.sh` script, for use with
+  other deployment tools.
 - `gitopsify scan --from-file dump.yaml` works on `kubectl get -A -o yaml`
   output when you can't reach the cluster.

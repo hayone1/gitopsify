@@ -1,0 +1,45 @@
+name: Packages
+
+# Installs the latest release with mise and the Linux package managers. The Homebrew tap
+# and the Scoop bucket have the same test in their own repositories.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/packages.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  mise:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: jdx/mise-action@v5
+        with:
+          install: false
+      - run: mise use -g github:hayone1/gitopsify
+      - run: mise exec -- gitopsify version
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: "debian:stable", ext: deb, install: "apt-get update -qq && apt-get install -qq -y ./gitopsify.deb"}
+          - {image: "fedora:latest", ext: rpm, install: "dnf install -q -y ./gitopsify.rpm"}
+          - {image: "alpine:latest", ext: apk, install: "apk add --allow-untrusted ./gitopsify.apk"}
+          - {image: "archlinux:latest", ext: pkg.tar.zst, install: "pacman -Sy --noconfirm && pacman -U --noconfirm ./gitopsify.pkg.tar.zst"}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - run: gh release download -R hayone1/gitopsify -p "*_linux_amd64.${{ matrix.ext }}" -O "gitopsify.${{ matrix.ext }}"
+      - run: docker run --rm -v "$PWD:/pkg" -w /pkg "${{ matrix.image }}" sh -c '${{ matrix.install }} && gitopsify version'
