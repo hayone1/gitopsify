@@ -119,6 +119,14 @@ repositories of their own; their configuration is commented in
 Argo CD v3.5.6 and Flux v2.9.6 are the defaults `bootstrap` installs
 (`pkg/config/defaults.go`). After bumping them, run the e2e test.
 
+## The UI's npm packages
+
+`pnpm.overrides` in `ui/package.json` holds packages that Nuxt pulls in at
+versions with known vulnerabilities; almost all are build tools that don't ship.
+Drop an entry when Nuxt asks for a fixed version itself. After a change, run
+`pnpm install --no-frozen-lockfile` and `pnpm audit` in `ui/`, and keep `vite`
+on a line whose `rolldown` Nuxt accepts (pnpm warns about the peer).
+
 ## The SDK module
 
 `sdk/` is a separate Go module (tags `sdk/vX.Y.Z`) so providers don't inherit
