@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -362,9 +363,33 @@ func TestRevokedStreamEnds(t *testing.T) {
 
 func TestSignInPath(t *testing.T) {
 	for p, want := range map[string]bool{"/api/v1/auth/login": true, "/api/v1/auth/token": true, "/api/v1/auth/sessionsx": true,
+		"/api/v1/auth/callback": true, "/api/v1/auth/local": true, "/api/v1/auth/cli": false, "/api/v1/auth/logout": false,
 		"/api/v1/auth/sessions": false, "/api/v1/auth/sessions/abc": false, "/api/v1/runs": false} {
 		if got := signInPath(p); got != want {
 			t.Errorf("%s: %v", p, got)
+		}
+	}
+}
+
+// Routes anyone can call don't read large bodies.
+func TestPublicBodiesAreSmall(t *testing.T) {
+	e := newTestEnv(t, nil)
+	pad := strings.Repeat(" ", 100<<10)
+	for path, body := range map[string]string{"/api/v1/auth/cli": `{"confirm":true}`, "/api/v1/auth/token": `{"code":"x","verifier":"y"}`} {
+		for _, large := range []bool{false, true} {
+			b := body
+			if large {
+				b = pad + body
+			}
+			resp, err := e.anonymous().http.Post(e.srv.URL+path, "application/json", strings.NewReader(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			msg, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if got := strings.Contains(string(msg), "too large"); got != large {
+				t.Errorf("%s, large %v: %d %s", path, large, resp.StatusCode, msg)
+			}
 		}
 	}
 }

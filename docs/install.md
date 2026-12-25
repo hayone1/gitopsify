@@ -66,7 +66,7 @@ signed record of the workflow and commit that built them. With the
 
 ```sh
 gh attestation verify gitopsify_0.3.0-rc.1_linux_amd64.tar.gz --repo hayone1/gitopsify
-gh attestation verify oci://ghcr.io/hayone1/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
+gh attestation verify oci://docker.io/hayone/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
 gh attestation verify oci://ghcr.io/hayone1/charts/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
 ```
 
@@ -75,8 +75,13 @@ Each archive and package also has an SBOM (`<file>.sbom.json`, SPDX).
 ## Docker
 
 ```sh
-docker run --rm -v ~/.kube:/home/gitopsify/.kube:ro -v "$PWD:/work" hayone/gitopsify scan
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro \
+  -v "$PWD:/work" hayone/gitopsify scan
 ```
+
+`--user` runs it as you: only you can read your kubeconfig, and what it writes
+is yours. For a cluster on your own machine (kind, minikube), add
+`--network host` on Linux.
 
 Images for `linux/amd64` and `linux/arm64` are on Docker Hub
 (`hayone/gitopsify`) and GHCR (`ghcr.io/hayone1/gitopsify`), tagged with the

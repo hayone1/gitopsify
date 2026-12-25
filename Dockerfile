@@ -1,6 +1,6 @@
 # gitopsify with the tools it calls: git and ssh (generate --push), helm (diff
 # of Helm apps, the plain apply script), kubectl and sops, and the web UI.
-#   docker run --rm -v ~/.kube:/home/gitopsify/.kube:ro -v "$PWD:/work" hayone/gitopsify scan
+#   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/ -v ~/.kube:/.kube:ro -v "$PWD:/work" hayone/gitopsify scan
 #   docker run -p 8080:8080 -v ./server.yaml:/etc/gitopsify/server.yaml:ro hayone/gitopsify server
 # The web UI, built once for every platform (it's static files).
 FROM --platform=$BUILDPLATFORM node:26-alpine AS ui

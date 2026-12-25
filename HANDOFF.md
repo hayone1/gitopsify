@@ -6,19 +6,9 @@ when. On 2026-12-25 the user accepted the plan to announce without waiting for
 the registry website, as a public alpha: the CLI is called beta; the web UI,
 server, scheduled sync and exports alpha (README "Status").
 
-PR #2 (web UI, team server, remote CLI, scheduled sync, merge rules, revocable
-sessions, release signing, project docs) was squash-merged on 2026-12-25 as
-300fa81, and `sdk/v0.1.1` is tagged there. `main` requires pull requests and the
-checks `test`, `webui` and `image`. No release has any of it yet.
-
-**Next, in order:**
-1. Merge the pull request that requires sdk v0.1.1 (branch
-   `release/v0.3.0-rc.1`); the release workflow refuses to run without it.
-2. `git tag v0.3.0-rc.1 && git push origin v0.3.0-rc.1` on `main`. Then check
-   what a dry run can't: the release has its notes, `gh attestation verify`
-   works for an archive, the image and the chart, and the ghcr.io package
-   `charts/gitopsify` is public (new packages start private).
-3. Try the rc as a stranger on a clean machine (installer, README, chart).
+**v0.3.0-rc.1 is out** (2026-12-25, commit 5321d75, a pre-release: `latest` is
+still v0.2.0). It holds everything since v0.2.0: web UI, team server, remote
+CLI, scheduled sync, merge rules, revocable sessions, signed releases.
 
 The SDK is tagged `sdk/v0.1.1`; the committed `go.work` points development and
 CI at `sdk/`. Sibling repositories, both public: `../gitopsify-provider-grafana`
@@ -29,7 +19,12 @@ both require sdk v0.1.0. Longer-term list: [TODO.md](TODO.md).
 checks `test`, `webui` and `image`; CodeRabbit comments on those under 100 files
 (`.coderabbit.yaml`; free plan). Releasing: docs/development.md.
 
-**Then, before the final v0.3.0:**
+**Before the final v0.3.0** (`main` already has fixes found while trying the rc:
+sign-in rate limit, outage on the sign-in page, the Docker command):
+0. The GHCR image package `gitopsify` is private: anonymous pulls get 401,
+   though docs/install.md lists it (Docker Hub and the chart package are
+   public). Only the user can change it, on GitHub: Packages > gitopsify >
+   Package settings > Change visibility.
 1. Let a few people run the rc on real clusters (issue form "I tried it on a
    real cluster"); fix what they find.
 2. Homebrew: create `hayone1/homebrew-tap`, a deploy key with write access and
@@ -40,20 +35,20 @@ checks `test`, `webui` and `image`; CodeRabbit comments on those under 100 files
 4. Add the chart to artifacthub.io (charts/gitopsify/artifacthub-repo.yml).
 
 ## Verified for v0.3.0-rc.1 (2026-12-25)
-On commit 824ecf0 (later commits on the branch only touch docs, versions and
-scripts/set-version.sh):
-- CI, every job: lint, staticcheck, govulncheck, tests; the kind suite on
-  Kubernetes 1.37 (Argo CD, Flux, SOPS, takeover); reading, generating and
-  applying on 1.34, 1.35 and 1.36; the web UI from the binary and from the image
-  and chart (two replicas on PostgreSQL).
-- `make live` PASS (three k3s servers, private GitHub repository): remote
-  access, Argo CD with Sealed Secrets, Flux, takeover without restarts.
-- Tests with PostgreSQL and the race detector; a GoReleaser snapshot (14
-  archives and packages with SBOMs, the Homebrew cask renders).
-- Fresh-context review of the session, telemetry and release changes: no way
-  around sign-in; its 8 findings are fixed.
-- Not tested: attestations, publishing the chart and the image from this
-  workflow, the Homebrew push (they only run on a tag).
+- The published rc on a clean VM, following the docs: installer (latest and
+  rc), .deb, `go install`, doctor, scan, generate, `gitopsify ui` with its
+  pages, the image from Docker Hub, the chart rendered from GHCR.
+  `gh attestation verify` passes for an archive, the image and the chart. The
+  release workflow also ran the installers on Linux, macOS and Windows.
+- On 824ecf0, every CI job: the kind suite on Kubernetes 1.37, reading,
+  generating and applying on 1.34 to 1.36, the web UI from the binary and from
+  the image and chart (two replicas on PostgreSQL). `make live` PASS. Later
+  commits (npm updates, #9) ran the pull request checks only.
+- Two fresh-context reviews before the tag found nothing that blocks it.
+- Not tested: the chart installed from GHCR with a real identity provider
+  (chart.sh installs it from the source), the Homebrew push.
+- Known, minor: the file store syncs `sessions.json` while holding the lock
+  every signed-in request takes, so a hanging volume stalls them.
 
 ## Web UI
 `gitopsify ui` (one person, localhost, single-use link) and `gitopsify

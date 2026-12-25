@@ -206,6 +206,8 @@ func (s *Server) cliConfirm(w http.ResponseWriter, r *http.Request, ri *reqInfo)
 	var req struct {
 		Confirm bool `json:"confirm"`
 	}
+	// Anyone can call this: large bodies would tie up memory.
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -245,6 +247,8 @@ func (s *Server) cliToken(w http.ResponseWriter, r *http.Request, ri *reqInfo) {
 		Code     string `json:"code"`
 		Verifier string `json:"verifier"`
 	}
+	// As in cliConfirm; a code holds the user with their groups.
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
