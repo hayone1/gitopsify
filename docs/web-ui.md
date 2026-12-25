@@ -287,8 +287,8 @@ How the sign-in works:
   instead; the page shows the code to paste back.
 - **The session** lasts `sessionTTL`, like a browser's. It is saved in
   `servers.yaml` in your configuration directory, readable by you only.
-  `gitopsify logout` forgets it. Like browser sessions, it can't be revoked
-  one by one: rotate `sessionKey` to sign everyone out.
+  `gitopsify logout` revokes it on the server and forgets it. It is also on
+  your profile page, next to your browsers' sessions.
 - **API tokens.** `gitopsify login <address> --token-stdin` signs in with one.
   In CI, skip `login`: set `GITOPSIFY_REMOTE` to the address and
   `GITOPSIFY_REMOTE_TOKEN` to the token, which is sent to that server only.
@@ -303,6 +303,7 @@ Everything the UI does goes through `/api/v1`, with the session cookie (and an
 | | |
 |---|---|
 | `GET /api/v1/me` | who you are, your roles |
+| `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/{id}` | your sessions (`?all=true`: everyone's, for admins); revoke one |
 | `GET /api/v1/clusters`, `GET /api/v1/clusters/{name}/check`, `.../namespaces` | clusters |
 | `GET /api/v1/tools`, `GET /api/v1/tools/{name}/check`, `GET/POST /api/v1/providers` | tools and providers |
 | `POST /api/v1/runs` | start a run: `{"type": "scan"\|"migrate", "cluster": "...", "migration": "<yaml>"}` or `{"type": "export", "tool": "...", "export": "<yaml>", "repo": {...}}`, optionally `"publish": {"branch": "..."}` |
@@ -418,15 +419,20 @@ Everything the UI does goes through `/api/v1`, with the session cookie (and an
   CIDR): a range people connect from, such as a VPN's, would let them pick
   the address the audit log and rate limits see. Empty (the default), the
   client is the address that connected.
-- **Sessions** last `sessionTTL` and can't be revoked one by one: rotate
-  `sessionKey` to sign everyone out.
+- **Sessions** last `sessionTTL`. Everyone sees theirs on the profile page
+  and can revoke them; admins without limits see and revoke everyone's (when
+  someone leaves, or a laptop is lost). A revoked session stops working at
+  once, on every replica; a live log it has open ends within 15 seconds.
+  Someone who may still sign in at the identity provider can open a new one,
+  so remove them there first. API tokens aren't sessions: remove them from
+  `spec.auth.tokens`. To sign everyone out, rotate `sessionKey`.
 - **The audit log** records sign-ins, runs, pushes, downloads, provider
   installs and refused requests, as JSON lines in `dataDir/audit` (and the
   server log with `audit.stdout`), for your SIEM.
 
 ## Storage and high availability
 
-| `storage.type` | Keeps runs, logs, outputs, the audit log in | Replicas |
+| `storage.type` | Keeps runs, logs, outputs, sessions, the audit log in | Replicas |
 |---|---|---|
 | `file` (default) | `dataDir` (the chart's PersistentVolumeClaim) | one |
 | `postgres` | a PostgreSQL database (tables `gitopsify_*`, created on start) | several |
@@ -447,7 +453,8 @@ within about three and a half minutes (two minutes without a heartbeat,
 by the database's clock, plus the next check) and notifies about them; a
 replica that comes back stops working on runs it no longer owns, and a
 run whose final update failed is failed by the next check. Sessions
-work on every replica because they're sealed with the shared `sessionKey`.
+work on every replica because they're sealed with the shared `sessionKey` and
+recorded in the database, which every signed-in request asks.
 
 Use `sslmode=verify-full` in the URL (outputs read from the database get
 pushed to Git). Behind PgBouncer, use session pooling: transaction pooling
@@ -500,7 +507,8 @@ also works next to `secrets.existingSecret`.
 
 ### Known limits
 
-- Sessions can't be revoked one by one (rotate `sessionKey`).
+- A session keeps the groups it was opened with: changes at the identity
+  provider count from the next sign-in (revoke the session to force one).
 - Without `git.repositories`, runs may use any https or ssh remote,
   internal addresses included, and Git's errors tell whether one answers.
   The server warns at startup when roles are limited to clusters or tools

@@ -17,7 +17,7 @@ work and its next steps; move items there when work on them starts.
   [design](docs/DESIGN-webui.md). Next for it:
   - [ ] Diff against the target and bootstrap/status from the UI (they
     change clusters; runs never do yet).
-  - [ ] Revocable sessions (server-side, in PostgreSQL).
+  - [x] Revocable sessions (profile page; records in the store).
   - [ ] Editing clusters, tools and bindings in the UI (today: the Server
     resource, from Git).
   - [x] A JSON Schema for the Server resource (docs/gitopsify-server.schema.json).
@@ -38,6 +38,9 @@ work and its next steps; move items there when work on them starts.
 
 ## Distribution
 
-- [ ] Homebrew tap and Scoop bucket (repositories, `TAP_GITHUB_TOKEN`, the
-  blocks in `.goreleaser.yaml`).
+- [ ] Homebrew tap: create `hayone1/homebrew-tap` and the `HOMEBREW_TAP_KEY`
+  secret (docs/development.md, "Releasing"); the release does the rest. Then
+  add `brew install hayone1/tap/gitopsify` to README.md and docs/install.md.
+- [ ] Scoop bucket and winget (repositories, `TAP_GITHUB_TOKEN`, the blocks in
+  `.goreleaser.yaml`).
 - [ ] CI workflow for `make live` (needs an HCLOUD token secret).

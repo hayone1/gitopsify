@@ -1,0 +1,38 @@
+name: Something is wrong
+description: gitopsify failed, or generated something it shouldn't have
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste Secrets, kubeconfigs, tokens or a whole cluster dump.** Check names and hostnames too: this is public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: The command you ran, its output, and what should have come out instead.
+    validations:
+      required: true
+  - type: textarea
+    id: object
+    attributes:
+      label: The smallest object or file that shows it
+      description: A made-up or cleaned manifest, or the part of gitopsify.yaml that matters.
+      render: yaml
+  - type: input
+    id: version
+    attributes:
+      label: gitopsify version
+      description: The output of "gitopsify version"
+    validations:
+      required: true
+  - type: input
+    id: cluster
+    attributes:
+      label: Cluster
+      placeholder: "Kubernetes 1.36 on EKS, generating for Argo CD 3.5"
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where
+      options: [Command line, Web UI or team server, Export (Grafana and other tools), AI agent skills, Installing]

@@ -221,6 +221,24 @@ func (c *Client) Exchange(ctx context.Context, code, verifier string) (*Session,
 	return &s, err
 }
 
+// sessionPrefix starts the tokens of browser sign-ins; API tokens start
+// with gtk_ and stay valid until an admin removes them.
+const sessionPrefix = "gts_"
+
+// Logout revokes the server's session behind the saved sign-in. It does
+// nothing for API tokens and for sessions that already ended.
+func (c *Client) Logout(ctx context.Context) error {
+	if !strings.HasPrefix(c.Server.Token, sessionPrefix) || c.Server.Expired() {
+		return nil
+	}
+	err := c.call(ctx, http.MethodPost, "/api/v1/auth/logout", nil, nil)
+	var e *Error
+	if errors.As(err, &e) && e.Status == http.StatusUnauthorized {
+		return nil // revoked or expired already
+	}
+	return err
+}
+
 // RunRequest starts a run.
 type RunRequest struct {
 	Type         string          `json:"type"`

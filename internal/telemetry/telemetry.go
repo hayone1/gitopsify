@@ -251,6 +251,37 @@ func Handler(h http.Handler, prefix string, trusted func(*http.Request) bool) ht
 	if !Enabled() {
 		return h
 	}
+	return withoutQuery(h, func(h http.Handler) http.Handler { return newHandler(h, prefix, trusted) })
+}
+
+type queryKey struct{}
+
+// withoutQuery hides a request's query string from what trace wraps around
+// h, and gives it back to h: otelhttp puts it on spans (url.query), and
+// sign-in callbacks carry codes there.
+func withoutQuery(h http.Handler, trace func(http.Handler) http.Handler) http.Handler {
+	traced := trace(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q, _ := r.Context().Value(queryKey{}).(string)
+		r2, u := *r, *r.URL
+		u.RawQuery = q
+		r2.URL = &u
+		h.ServeHTTP(w, &r2)
+		r.Pattern = r2.Pattern // names the span
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery == "" {
+			traced.ServeHTTP(w, r)
+			return
+		}
+		r2 := r.WithContext(context.WithValue(r.Context(), queryKey{}, r.URL.RawQuery))
+		u := *r.URL
+		u.RawQuery = ""
+		r2.URL = &u
+		traced.ServeHTTP(w, r2)
+	})
+}
+
+func newHandler(h http.Handler, prefix string, trusted func(*http.Request) bool) http.Handler {
 	return otelhttp.NewHandler(h, "http.server",
 		otelhttp.WithFilter(func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, prefix) }),
 		otelhttp.WithSpanNameFormatter(spanName),

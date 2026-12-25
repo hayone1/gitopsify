@@ -15,7 +15,7 @@ Every command reads `./gitopsify.yaml` when it exists (or `--config`); flags ove
 | [`gitopsify generate`](#gitopsify-generate) | Write the GitOps repository |
 | [`gitopsify init`](#gitopsify-init) | Describe a migration in gitopsify.yaml (interactive on a terminal) |
 | [`gitopsify login`](#gitopsify-login) | Sign in to a gitopsify server |
-| [`gitopsify logout`](#gitopsify-logout) | Forget the sign-in to a gitopsify server |
+| [`gitopsify logout`](#gitopsify-logout) | Sign out of a gitopsify server |
 | [`gitopsify migrate`](#gitopsify-migrate) | Generate, push, check and bootstrap in one go |
 | [`gitopsify provider`](#gitopsify-provider) | Find, install and inspect providers (Grafana, ...) for gitopsify export |
 | [`gitopsify provider info`](#gitopsify-provider-info) | Show what a provider reads and what it needs to connect |
@@ -934,12 +934,12 @@ Usage: `gitopsify login [address | name] [flags]`
 
 ## gitopsify logout
 
-Forget the sign-in to a gitopsify server.
+Sign out of a gitopsify server.
 
 ```text
-Removes a saved sign-in (by default the current one) from this machine. A
-session token stays valid on the server until it expires, and an API token until
-an admin removes it from the Server resource.
+Revokes the session of a saved sign-in (by default the current one) on the
+server, and removes it from this machine, also when the server can't be reached.
+An API token stays valid until an admin removes it from the Server resource.
 ```
 
 Usage: `gitopsify logout [name] [flags]`

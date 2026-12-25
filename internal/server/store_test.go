@@ -51,7 +51,7 @@ func testStores(t *testing.T) map[string]store {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pg.pool.Exec(context.Background(), `TRUNCATE gitopsify_runs, gitopsify_audit CASCADE`); err != nil {
+		if _, err := pg.pool.Exec(context.Background(), `TRUNCATE gitopsify_runs, gitopsify_audit, gitopsify_sessions CASCADE`); err != nil {
 			t.Fatal(err)
 		}
 		out["postgres"] = pg

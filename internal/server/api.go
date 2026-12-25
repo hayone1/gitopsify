@@ -52,7 +52,9 @@ func (s *Server) routes() http.Handler {
 	s.api(mux, "GET /api/v1/auth/cli", "public", s.cliPending)
 	s.api(mux, "POST /api/v1/auth/cli", "public", s.cliConfirm)
 	s.api(mux, "POST /api/v1/auth/token", "public", s.cliToken)
-	s.api(mux, "POST /api/v1/auth/logout", "", s.logout)
+	s.api(mux, "POST "+logoutRoute, "", s.logout)
+	s.api(mux, "GET /api/v1/auth/sessions", "", s.listSessions)
+	s.api(mux, "DELETE /api/v1/auth/sessions/{id}", "", s.revokeSession)
 	s.api(mux, "GET /api/v1/me", "", s.getMe)
 
 	s.api(mux, "GET /api/v1/clusters", config.RoleViewer, s.listClusters)
@@ -131,22 +133,37 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request, ri *reqInfo) {
 		return
 	}
 	full := *u
-	if _, err := s.auth.setSession(w, full); err != nil {
+	_, err = s.auth.setSession(w, r, ri.ip, full)
+	if errors.Is(err, errTooManyGroups) {
 		// Too many groups for a cookie: keep the ones bindings use, and
 		// those impersonating clusters pass on by name.
 		u.Groups = s.sessionGroups(u.Groups)
-		if _, err := s.auth.setSession(w, *u); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
+		if _, err = s.auth.setSession(w, r, ri.ip, *u); err == nil {
+			s.log.Warn("kept only the groups bindings and impersonateGroups name in the session; clusters that impersonate every group see fewer",
+				"user", u.Username, "groups", len(full.Groups), "kept", len(u.Groups))
 		}
-		s.log.Warn("kept only the groups bindings and impersonateGroups name in the session; clusters that impersonate every group see fewer",
-			"user", u.Username, "groups", len(full.Groups), "kept", len(u.Groups))
+	}
+	if err != nil {
+		s.signInFailed(w, u.Username, err)
+		return
 	}
 	role := anyRole(s.policy.grants(u, nil))
 	s.metrics.login("ok")
 	s.audit.record(AuditEvent{Actor: u.Username, Via: "oidc", Action: "auth.login", Outcome: "ok", Detail: "role " + firstNonEmpty(role, "none"),
 		IP: ri.ip, Request: ri.id})
 	http.Redirect(w, r, st.Redirect, http.StatusFound)
+}
+
+// signInFailed answers a sign-in the server couldn't complete. Storage
+// errors stay in the log: they can name the database.
+func (s *Server) signInFailed(w http.ResponseWriter, username string, err error) {
+	s.metrics.login("failed")
+	s.log.Error("sign-in", "user", username, "error", err)
+	if errors.Is(err, errTooManyGroups) {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "the server couldn't store the session; try again")
 }
 
 // cliCallback finishes the identity provider's part of a command-line
@@ -232,7 +249,12 @@ func (s *Server) cliToken(w http.ResponseWriter, r *http.Request, ri *reqInfo) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	token, sess, err := s.auth.exchangeCLICode(strings.TrimSpace(req.Code), req.Verifier)
+	token, sess, err := s.auth.exchangeCLICode(r, ri.ip, strings.TrimSpace(req.Code), req.Verifier)
+	var se *storeError
+	if errors.As(err, &se) {
+		s.signInFailed(w, "", err)
+		return
+	}
 	if err != nil {
 		s.metrics.login("failed")
 		s.audit.record(AuditEvent{Action: "auth.login", Outcome: "denied", Detail: err.Error(), IP: ri.ip, Request: ri.id, Via: "cli"})
@@ -253,15 +275,17 @@ func (s *Server) localLogin(w http.ResponseWriter, r *http.Request, ri *reqInfo)
 	}
 	// The link works once: it may sit in the browser's history.
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if !s.auth.useLocalToken(r.FormValue("token")) {
+	token := r.FormValue("token")
+	if !s.auth.useLocalToken(token) {
 		s.metrics.login("failed")
 		s.audit.record(AuditEvent{Action: "auth.login", Outcome: "denied", Detail: "wrong or used local token", IP: ri.ip, Request: ri.id, Via: "local"})
 		http.Redirect(w, r, "/login?error=link", http.StatusFound)
 		return
 	}
 	u := User{Username: "local", Name: "You", Via: "local"}
-	if _, err := s.auth.setSession(w, u); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	if _, err := s.auth.setSession(w, r, ri.ip, u); err != nil {
+		s.auth.restoreLocalToken(token)
+		s.signInFailed(w, u.Username, err)
 		return
 	}
 	s.metrics.login("ok")
@@ -269,8 +293,22 @@ func (s *Server) localLogin(w http.ResponseWriter, r *http.Request, ri *reqInfo)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
+const (
+	logoutRoute = "/api/v1/auth/logout"
+	// notRevoked answers a sign-out the store couldn't record.
+	notRevoked = "signed out here, but the server couldn't revoke the session: it works until it expires"
+)
+
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, ri *reqInfo) {
-	s.auth.clearSession(w)
+	s.auth.clearSession(w) // whatever happens next, this browser forgets it
+	if ri.session != nil {
+		if err := s.store.deleteSession(r.Context(), ri.session.ID); err != nil && !errors.Is(err, errNotFound) {
+			s.log.Error("revoking a session", "error", err)
+			s.event(r, "auth.logout", "error", "", "", "the session couldn't be revoked")
+			writeError(w, http.StatusServiceUnavailable, notRevoked)
+			return
+		}
+	}
 	s.event(r, "auth.logout", "ok", "", "", "")
 	writeJSONResponse(w, http.StatusOK, map[string]string{"status": "signed out"})
 }
@@ -625,6 +663,10 @@ func (s *Server) publishRun(w http.ResponseWriter, r *http.Request, ri *reqInfo)
 	writeJSONResponse(w, http.StatusOK, run)
 }
 
+// streamHeartbeat is how often a live stream sends a keep-alive and checks
+// its session (a variable for tests).
+var streamHeartbeat = 15 * time.Second
+
 // runEvents streams a run's log and status changes (server-sent events).
 func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, ri *reqInfo) {
 	run, ok := s.visibleRun(w, r, ri, config.RoleViewer, "runs.events")
@@ -678,7 +720,7 @@ func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, ri *reqInfo) 
 		send("end", map[string]string{})
 		return
 	}
-	heartbeat := time.NewTicker(15 * time.Second)
+	heartbeat := time.NewTicker(streamHeartbeat)
 	defer heartbeat.Stop()
 	for {
 		select {
@@ -687,6 +729,13 @@ func (s *Server) runEvents(w http.ResponseWriter, r *http.Request, ri *reqInfo) 
 		case <-s.stop:
 			return
 		case <-heartbeat.C:
+			// A revoked or expired session ends its streams too. When the
+			// store can't tell, carry on until it can.
+			if ri.session != nil {
+				if ok, err := s.auth.live(r.Context(), ri.session); !ok && err == nil {
+					return
+				}
+			}
 			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
 				return
 			}

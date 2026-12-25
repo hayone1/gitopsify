@@ -51,6 +51,9 @@ const (
 // session is what the session cookie holds, encrypted. Command-line
 // sessions are the same, sent as bearer tokens (cliTokenPrefix).
 type session struct {
+	// ID names the session's record in the store (SessionInfo): without
+	// it, the session was revoked.
+	ID      string `json:"i"`
 	User    User   `json:"u"`
 	Expires int64  `json:"e"`
 	CSRF    string `json:"c,omitempty"`
@@ -101,7 +104,11 @@ type loginState struct {
 }
 
 // sealer encrypts and authenticates cookie values (AES-256-GCM).
-type sealer struct{ aead cipher.AEAD }
+type sealer struct {
+	aead cipher.AEAD
+	// keyID tells the key from others; session IDs start with it.
+	keyID string
+}
 
 func newSealer(key []byte) (*sealer, error) {
 	k := sha256.Sum256(append([]byte("gitopsify-session-v1:"), key...))
@@ -113,7 +120,8 @@ func newSealer(key []byte) (*sealer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &sealer{aead: aead}, nil
+	id := sha256.Sum256(append([]byte("gitopsify-session-key-id:"), k[:]...))
+	return &sealer{aead: aead, keyID: base64.RawURLEncoding.EncodeToString(id[:6])}, nil
 }
 
 func (s *sealer) seal(purpose string, v any) (string, error) {
@@ -187,6 +195,7 @@ func NewToken() string { return "gtk_" + randomString(32) }
 type authenticator struct {
 	mode     string
 	sealer   *sealer
+	store    store // the sessions' records
 	ttl      time.Duration
 	secure   bool
 	tokens   []config.ServerToken
@@ -258,46 +267,65 @@ func newOIDC(ctx context.Context, c *config.ServerOIDC, external *url.URL) (*oid
 }
 
 // fromRequest returns the user of a request and their session (nil for API
-// tokens), or nil when nobody is signed in.
-func (a *authenticator) fromRequest(r *http.Request) (*User, *session, []config.ServerToken) {
+// tokens), or nil when nobody is signed in. The error is the store's:
+// whether the session was revoked isn't known, so there is no user, only the
+// session (for signing out).
+func (a *authenticator) fromRequest(r *http.Request) (*User, *session, []config.ServerToken, error) {
 	// The scheme is case-insensitive (RFC 9110).
 	if scheme, rest, ok := strings.Cut(r.Header.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
 		tok := strings.TrimSpace(rest)
 		if sealed, ok := strings.CutPrefix(tok, cliTokenPrefix); ok {
 			var s session
-			if err := a.sealer.open(cliSessionPurpose, sealed, &s); err != nil || time.Now().Unix() > s.Expires {
-				return nil, nil, nil
+			if err := a.sealer.open(cliSessionPurpose, sealed, &s); err != nil {
+				return nil, nil, nil, nil
 			}
 			s.bearer = true
-			return &s.User, &s, nil
+			if ok, err := a.live(r.Context(), &s); err != nil {
+				return nil, &s, nil, err
+			} else if !ok {
+				return nil, nil, nil, nil
+			}
+			return &s.User, &s, nil, nil
 		}
 		hash := TokenHash(tok)
 		for _, t := range a.tokens {
 			if subtle.ConstantTimeCompare([]byte(hash), []byte(strings.ToLower(t.SHA256))) == 1 {
-				return &User{Username: "token:" + t.Name, Name: t.Name, Via: "token"}, nil, []config.ServerToken{t}
+				return &User{Username: "token:" + t.Name, Name: t.Name, Via: "token"}, nil, []config.ServerToken{t}, nil
 			}
 		}
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	c, err := r.Cookie(a.cookieName())
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	var s session
-	if err := a.sealer.open(a.cookieName(), c.Value, &s); err != nil || time.Now().Unix() > s.Expires {
-		return nil, nil, nil
+	if err := a.sealer.open(a.cookieName(), c.Value, &s); err != nil {
+		return nil, nil, nil, nil
 	}
-	return &s.User, &s, nil
+	if ok, err := a.live(r.Context(), &s); err != nil {
+		return nil, &s, nil, err
+	} else if !ok {
+		return nil, nil, nil, nil
+	}
+	return &s.User, &s, nil, nil
 }
 
-func (a *authenticator) setSession(w http.ResponseWriter, u User) (*session, error) {
-	s := &session{User: u, Expires: time.Now().Add(a.ttl).Unix(), CSRF: randomString(24)}
+// errTooManyGroups is a session that doesn't fit a cookie.
+var errTooManyGroups = errors.New("too many groups to fit in a session cookie; narrow the groups claim or the scopes")
+
+// setSession signs a browser in.
+func (a *authenticator) setSession(w http.ResponseWriter, r *http.Request, ip string, u User) (*session, error) {
+	s := &session{ID: a.newSessionID(), User: u, Expires: time.Now().Add(a.ttl).Unix(), CSRF: randomString(24)}
 	v, err := a.sealer.seal(a.cookieName(), s)
 	if err != nil {
 		return nil, err
 	}
 	if len(v) > 3800 {
-		return nil, errors.New("too many groups to fit in a session cookie; narrow the groups claim or the scopes")
+		return nil, errTooManyGroups
+	}
+	if err := a.recordSession(r, ip, s); err != nil {
+		return nil, fmt.Errorf("storing the session: %w", err)
 	}
 	http.SetCookie(w, &http.Cookie{Name: a.cookieName(), Value: v, Path: "/", HttpOnly: true, Secure: a.secure,
 		SameSite: http.SameSiteLaxMode, MaxAge: int(a.ttl.Seconds())})
@@ -498,9 +526,15 @@ func (a *authenticator) cliCodeFor(u User, c cliLogin) (string, error) {
 	return a.sealer.seal(cliCodePurpose, cliCode{User: u, Challenge: c.Challenge, Expires: time.Now().Add(cliCodeTTL).Unix()})
 }
 
+// storeError is a failure of the server's storage, not of the sign-in.
+type storeError struct{ err error }
+
+func (e *storeError) Error() string { return "storing the session: " + e.err.Error() }
+func (e *storeError) Unwrap() error { return e.err }
+
 // exchangeCLICode turns the code of a command-line sign-in into a session
 // token, given the verifier of the code's challenge.
-func (a *authenticator) exchangeCLICode(code, verifier string) (string, *session, error) {
+func (a *authenticator) exchangeCLICode(r *http.Request, ip, code, verifier string) (string, *session, error) {
 	var c cliCode
 	if err := a.sealer.open(cliCodePurpose, code, &c); err != nil {
 		return "", nil, errors.New("the code is wrong; sign in again")
@@ -511,10 +545,13 @@ func (a *authenticator) exchangeCLICode(code, verifier string) (string, *session
 	if subtle.ConstantTimeCompare([]byte(oauth2.S256ChallengeFromVerifier(verifier)), []byte(c.Challenge)) != 1 {
 		return "", nil, errors.New("the code belongs to another sign-in; sign in again")
 	}
-	s := &session{User: c.User, Expires: time.Now().Add(a.ttl).Unix(), bearer: true}
+	s := &session{ID: a.newSessionID(), User: c.User, Expires: time.Now().Add(a.ttl).Unix(), bearer: true}
 	v, err := a.sealer.seal(cliSessionPurpose, s)
 	if err != nil {
 		return "", nil, err
+	}
+	if err := a.recordSession(r, ip, s); err != nil {
+		return "", nil, &storeError{err}
 	}
 	return cliTokenPrefix + v, s, nil
 }
@@ -609,4 +646,12 @@ func (a *authenticator) useLocalToken(t string) bool {
 	}
 	a.local = ""
 	return true
+}
+
+// restoreLocalToken makes the sign-in link work again: it was accepted, but
+// the sign-in failed.
+func (a *authenticator) restoreLocalToken(t string) {
+	a.localMu.Lock()
+	defer a.localMu.Unlock()
+	a.local = t
 }

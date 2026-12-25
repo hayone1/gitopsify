@@ -91,6 +91,9 @@ func TestExport(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		telemetry.Route(r.Context(), r.Method, "/api/v1/runs/{id}")
+		if want := map[string]string{"20261109-x": "token=hunter2"}[r.PathValue("id")]; r.URL.RawQuery != want {
+			t.Errorf("the handler got the query %q, want %q", r.URL.RawQuery, want)
+		}
 		log.InfoContext(r.Context(), "looking up a run")
 		out, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, backend.URL, nil)
 		resp, err := (&http.Client{Transport: telemetry.Transport(http.DefaultTransport)}).Do(out)

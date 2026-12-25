@@ -101,7 +101,7 @@ until curl -fsS "$base/healthz" >/dev/null 2>&1; do sleep 2; done
 log "browser against the chart"
 cd "$here"
 rm -rf screenshots results
-BASE_URL=$base GIT_URL="http://$host:8099/gitops.git" GIT_DIR="$work/git/gitops.git" npx playwright test --reporter=list
+CLUSTER=in-cluster BASE_URL=$base GIT_URL="http://$host:8099/gitops.git" GIT_DIR="$work/git/gitops.git" npx playwright test --reporter=list
 log "every replica serves every run"
 # The browser keeps one connection, so it may have used one pod only: ask
 # each pod for the runs and the migration's files (unpacked from the

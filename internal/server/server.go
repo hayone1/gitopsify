@@ -129,6 +129,7 @@ func New(ctx context.Context, o Options) (*Server, error) {
 	if s.store, err = openStore(ctx, cfg); err != nil {
 		return nil, err
 	}
+	s.auth.store = s.store
 	s.audit = newAuditLog(s.store, cfg.Audit.Stdout, config.Duration(cfg.Audit.Retention), o.Log)
 	if s.runs, err = newRuns(s.store, filepath.Join(cfg.DataDir, "runs"), cfg.Runs.Concurrency, config.Duration(cfg.Runs.Timeout),
 		config.Duration(cfg.Runs.Retention), o.Log, s.metrics, s.notify.runFinished); err != nil {
@@ -268,6 +269,7 @@ func (s *Server) housekeeping() {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	s.runs.prune()
+	s.pruneSessions()
 	for {
 		select {
 		case <-s.stop:
@@ -275,6 +277,7 @@ func (s *Server) housekeeping() {
 		case <-t.C:
 			s.runs.prune()
 			s.audit.prune()
+			s.pruneSessions()
 			s.limits.cleanup()
 		}
 	}
@@ -381,7 +384,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 					"duration", time.Since(start).Round(time.Millisecond).String(), "user", user, "ip", ri.ip)
 			}
 		}()
-		if strings.HasPrefix(r.URL.Path, "/api/") && !s.limits.allow(ri.ip, strings.HasPrefix(r.URL.Path, "/api/v1/auth/")) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !s.limits.allow(ri.ip, signInPath(r.URL.Path)) {
 			h.Set("Retry-After", "1")
 			writeError(sw, http.StatusTooManyRequests, "too many requests")
 			return
@@ -455,6 +458,12 @@ func (s *Server) trusted(ip string) bool {
 // handlerFunc is an API handler with its request's info.
 type handlerFunc func(w http.ResponseWriter, r *http.Request, ri *reqInfo)
 
+// signInPath reports whether a path is part of signing in, which has the
+// tight rate limit. Sessions are for people who already are.
+func signInPath(p string) bool {
+	return strings.HasPrefix(p, "/api/v1/auth/") && p != "/api/v1/auth/sessions" && !strings.HasPrefix(p, "/api/v1/auth/sessions/")
+}
+
 // api registers a JSON API route. minRole is what the caller needs at
 // least on some cluster (empty: anyone signed in, even without a role;
 // public: no sign-in at all). Handlers check cluster roles themselves.
@@ -467,7 +476,19 @@ func (s *Server) api(mux *http.ServeMux, pattern, minRole string, h handlerFunc)
 		ri := info(r)
 		ri.route = route
 		if minRole != "public" {
-			u, sess, toks := s.auth.fromRequest(r)
+			u, sess, toks, err := s.auth.fromRequest(r)
+			if err != nil {
+				// Not 401: they may well be signed in.
+				s.log.Error("checking a session", "error", err)
+				if route == logoutRoute && sess != nil && !sess.bearer && checkCSRF(r, sess) {
+					// This browser forgets the session all the same.
+					s.auth.clearSession(w)
+					writeError(w, http.StatusServiceUnavailable, notRevoked)
+					return
+				}
+				writeError(w, http.StatusServiceUnavailable, "the server couldn't check your sign-in; try again")
+				return
+			}
 			if u == nil {
 				writeError(w, http.StatusUnauthorized, "sign in first")
 				return

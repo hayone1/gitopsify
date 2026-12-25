@@ -17,7 +17,7 @@ repositories or Secrets.
 | W1 | **One binary.** The server is `internal/server` in the gitopsify binary; the UI (Nuxt 4, Nuxt UI 4, `ui/`) is a static single-page app built into `web/dist` and embedded. No Node at runtime | Same release, image and version as the CLI; the API is the only interface |
 | W2 | **The CLI's engine, the CLI's files.** Runs call `pkg/pipeline`, `pkg/iac`, `pkg/provider`; what someone configures is a `Migration` or `Export` resource the CLI and CI run unchanged | The UI can't drift from the CLI, and a click-built migration becomes code |
 | W3 | **Runs are background jobs** (scan, migrate, export) with a log streamed over server-sent events, persisted output, download and push | Scans and Helm resolution take minutes; people come back later |
-| W4 | **Sign-in**: OIDC code flow with PKCE, state and nonce; sessions are AES-GCM sealed cookies (no session store); a CSRF header on changes; API tokens stored as SHA-256 for CI; local mode is a single-use link on localhost | Works with every identity provider and across replicas without shared session storage |
+| W4 | **Sign-in**: OIDC code flow with PKCE, state and nonce; sessions are AES-GCM sealed cookies, valid while their record exists in the store, so each can be revoked; a CSRF header on changes; API tokens stored as SHA-256 for CI; local mode is a single-use link on localhost | Works with every identity provider and across replicas; the store only holds who is signed in, from where and until when, never anything that signs in |
 | W5 | **Roles** viewer/operator/admin bound to users and groups, per cluster and per tool (globs); server-wide actions need an unlimited binding | Teams own clusters and tools; platform admins own the server |
 | W6 | **The server's access is never the user's input.** Clusters and tools are picked by name and their credentials come from the configuration; a submitted resource can't name files, kubeconfigs or tokens. Optionally clusters are read **as the signed-in person** (impersonation, never `system:` identities) | Operators must not reach the server's files or other clusters through a YAML field |
 | W7 | **Git is the dangerous edge.** Remotes are https/ssh only, validated before use, run with protocol allowlists, no hooks or symbolic links, stall timeouts and a context; `git.repositories` says which repositories each cluster's and tool's runs may use with the server's credentials | A remote URL can be a command (`--upload-pack=`); a checkout can redirect writes (symlinks); shared credentials can write another team's GitOps repository |
@@ -43,8 +43,6 @@ repositories or Secrets.
 
 ## Not yet
 
-- Revoking single sessions (sessions are stateless until they expire;
-  rotating the key signs everyone out).
 - Redacting Helm values by more than key names, or writing them as
   encrypted values files referenced from the HelmRelease.
 - Batching run log writes, and resuming runs a stopping replica had to

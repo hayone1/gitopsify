@@ -42,14 +42,27 @@ destroy() {
     tf destroy -auto-approve -input=false -var run_id="$(cat "$state/run_id" 2>/dev/null || echo x)" \
       -var ssh_public_key=x -var allowed_cidr=0.0.0.0/32 >/dev/null || true
   fi
-  # Belt and braces: anything labelled gitopsify-e2e that terraform lost track of.
-  local api=https://api.hetzner.cloud/v1 h="Authorization: Bearer $TF_VAR_hcloud_token"
-  for kind in servers firewalls ssh_keys; do
-    for id in $(curl -fsS -H "$h" "$api/$kind?label_selector=gitopsify-e2e" | jq -r ".${kind}[].id"); do
-      curl -fsS -X DELETE -H "$h" "$api/$kind/$id" >/dev/null || true
-      echo "deleted leftover $kind $id"
+  # Belt and braces: anything labelled gitopsify-e2e that terraform lost track
+  # of. Servers cost money: keep trying through a dropped connection (about
+  # 10 minutes), and say so if some are left.
+  local api=https://api.hetzner.cloud/v1 h="Authorization: Bearer $TF_VAR_hcloud_token" left="" ids kind id
+  local deadline=$((SECONDS + 600))
+  while :; do
+    left=""
+    for kind in servers firewalls ssh_keys; do
+      if ! ids=$(curl -fsS -m 30 -H "$h" "$api/$kind?label_selector=gitopsify-e2e" | jq -r ".${kind}[].id"); then
+        left+=" $kind(unknown)"
+        continue
+      fi
+      for id in $ids; do
+        left+=" $kind/$id"
+        curl -fsS -m 30 -X DELETE -H "$h" "$api/$kind/$id" >/dev/null 2>&1 && echo "deleted leftover $kind $id"
+      done
     done
+    [[ -z "$left" ]] || ((SECONDS > deadline)) && break
+    sleep 15
   done
+  [[ -z "$left" ]] || printf '\033[31mSTILL THERE, AND BILLED: %s\033[0m\nrun %s destroy again\n' "$left" "$0"
   if [[ -f "$state/deploy-keys" ]]; then
     while read -r repo id; do gh repo deploy-key delete "$id" -R "$repo" >/dev/null 2>&1 || true; done < "$state/deploy-keys"
     rm -f "$state/deploy-keys"
@@ -59,10 +72,11 @@ destroy() {
     rm -f "$state/branches"
   fi
   rm -f "$state/terraform.tfstate" "$state/terraform.tfstate.backup"
+  [[ -z "$left" ]]
 }
 
 if [[ "${1:-}" == destroy ]]; then
-  destroy
+  destroy || exit 1
   exit 0
 fi
 
@@ -88,7 +102,7 @@ cleanup() {
     echo "kept: KUBECONFIG=$KUBECONFIG, work dir $work; destroy with $0 destroy"
     return
   fi
-  destroy
+  destroy || true
   rm -rf "$work"
 }
 trap cleanup EXIT

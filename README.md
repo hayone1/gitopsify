@@ -27,6 +27,23 @@ reads the live cluster and writes that repository for you:
  live cluster ──► gitopsify ──► Git repository ──► Argo CD / Flux ──► uat, prod, ...
 ```
 
+## Status
+
+gitopsify is young: read what it writes (`MIGRATION_REPORT.md`, the diff)
+before you push it, and try a test cluster first.
+
+| | |
+|---|---|
+| **Beta** | The CLI: `scan`, `generate`, `check`, `diff`, `bootstrap`, `migrate`. Configuration files keep working between minor versions, or the changelog says how to change them. |
+| **Alpha** | The web UI and team server, `login` and `run`, scheduled sync, `export` and the provider protocol. Anything may change between minor versions. |
+
+Every week the tests run on real clusters: reading, generating and applying on
+Kubernetes 1.34 to 1.37, and syncing with Argo CD 3.5 and Flux 2.9 on 1.37.
+Older versions may work but aren't tested. What changed is in
+the [changelog](CHANGELOG.md). Found a problem?
+[Open an issue](https://github.com/hayone1/gitopsify/issues/new/choose), or
+report a vulnerability [privately](SECURITY.md).
+
 ## Install
 
 ```sh
@@ -76,6 +93,8 @@ More in [docs/providers.md](docs/providers.md); to support another tool, see
 [docs/writing-providers.md](docs/writing-providers.md).
 
 ## In the browser, for you or your team
+
+![A migration in the web UI: pick the apps, choose the target, review, generate, browse the files and push](docs/images/web-ui.gif)
 
 ```sh
 gitopsify ui                             # on your machine: your kubeconfig, signed in
@@ -127,6 +146,7 @@ More in [docs/ai-agents.md](docs/ai-agents.md).
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and answers |
 | [Configuration reference](docs/configuration.md) | Every field of `gitopsify.yaml` |
 | [Command reference](docs/commands.md) | Every command and flag |
+| [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) | |
 | [Design](docs/DESIGN.md) · [Providers design](docs/DESIGN-providers.md) · [Web UI design](docs/DESIGN-webui.md) · [Development](docs/development.md) | For contributors |
 
 Example output for every mode, generated from [a real cluster](testdata/clusters/clickops.yaml),

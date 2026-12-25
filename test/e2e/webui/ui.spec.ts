@@ -1,5 +1,5 @@
 import { execFileSync, execSync, spawn } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
+import { copyFileSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
@@ -117,6 +117,28 @@ test('an admin reads the audit log', async ({ page }) => {
   await expect(page.locator('html')).not.toHaveClass(/dark/)
 })
 
+test('a revoked session stops working', async ({ page, browser }) => {
+  await signIn(page, 'ada')
+  const other = await browser.newContext()
+  try {
+    const laptop = await other.newPage()
+    await signIn(laptop, 'ada')
+    await page.goto('/profile')
+    await expect(page.getByText('This session')).toHaveCount(1)
+    await shot(page, '13-sessions')
+    // Newest first: the other browser's, among earlier tests' sessions.
+    await page.getByRole('button', { name: /^Revoke the session of ada/ }).first().click()
+    await expect(page.getByText('Session revoked', { exact: true })).toBeVisible()
+    await laptop.goto('/runs')
+    await expect(laptop).toHaveURL(/\/login/)
+    // The session that revoked it still works.
+    await page.reload()
+    await expect(page.getByText('This session')).toHaveCount(1)
+  } finally {
+    await other.close()
+  }
+})
+
 // gitopsify login: the command line waits while the browser signs in.
 const bin = join(__dirname, '../../../bin/gitopsify')
 const server = process.env.BASE_URL || 'http://localhost:8080'
@@ -168,7 +190,7 @@ test('gitopsify login signs the command line in through the browser', async ({ p
   expect(await paste.done, paste.output()).toBe(0)
   const me = JSON.parse(execFileSync(bin, ['whoami', '--format', 'json'], { env: base }).toString())
   expect(me.user.via).toBe('cli')
-  expect(me.clusters.kind).toBe('operator')
+  expect(me.clusters[process.env.CLUSTER || 'kind']).toBe('operator')
   // The browser itself got no session.
   await page.goto('/')
   await expect(page).toHaveURL(/\/login/)
@@ -181,7 +203,11 @@ test('gitopsify login signs the command line in through the browser', async ({ p
   await expect(page.getByText('Signed in. You can close this tab')).toBeVisible()
   expect(await loop.done, loop.output()).toBe(0)
   execFileSync(bin, ['run', 'list'], { env: base })
+  // Signing out revokes the session: a copy of it no longer works.
+  const copy = join(dir, 'copy.yaml')
+  copyFileSync(base.GITOPSIFY_REMOTE_CONFIG, copy)
   execFileSync(bin, ['logout'], { env: base })
+  expect(() => execFileSync(bin, ['whoami'], { env: { ...base, GITOPSIFY_REMOTE_CONFIG: copy }, stdio: 'pipe' })).toThrow(/doesn't accept your sign-in/)
 
   // A link someone else sent: canceling hands nothing over.
   const other = startLogin(['--no-browser'], { ...base, DISPLAY: '' })

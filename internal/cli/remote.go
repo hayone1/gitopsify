@@ -255,10 +255,10 @@ func newLogout(o *options) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "logout [name]",
-		Short: "Forget the sign-in to a gitopsify server",
-		Long: `Removes a saved sign-in (by default the current one) from this machine. A
-session token stays valid on the server until it expires, and an API token until
-an admin removes it from the Server resource.`,
+		Short: "Sign out of a gitopsify server",
+		Long: `Revokes the session of a saved sign-in (by default the current one) on the
+server, and removes it from this machine, also when the server can't be reached.
+An API token stays valid until an admin removes it from the Server resource.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := noLocalClusterFlags(cmd); err != nil {
@@ -270,6 +270,21 @@ an admin removes it from the Server resource.`,
 				return err
 			}
 			var names []string
+			revoke := func(name string) {
+				s := f.Find(name)
+				if s == nil {
+					return
+				}
+				c, err := remote.New(s, Version)
+				if err == nil {
+					ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+					defer cancel()
+					err = c.Logout(ctx)
+				}
+				if err != nil {
+					u.Warn("%s: the session couldn't be revoked and works until it expires%s; revoke it on your profile page: %v", name, until(s.Expires), err)
+				}
+			}
 			switch {
 			case all:
 				for _, s := range f.Servers {
@@ -287,6 +302,7 @@ an admin removes it from the Server resource.`,
 				return errors.New("not signed in to any server")
 			}
 			for _, n := range names {
+				revoke(n)
 				f.Remove(n)
 			}
 			if err := f.Save(); err != nil {

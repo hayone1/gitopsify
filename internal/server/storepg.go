@@ -55,6 +55,15 @@ var pgSchema = []string{
 	`CREATE INDEX IF NOT EXISTS gitopsify_audit_time ON gitopsify_audit (time DESC)`,
 	`CREATE INDEX IF NOT EXISTS gitopsify_runs_unfinished ON gitopsify_runs (heartbeat) WHERE finished_at IS NULL`,
 	`CREATE INDEX IF NOT EXISTS gitopsify_runs_finished ON gitopsify_runs (finished_at) WHERE finished_at IS NOT NULL`,
+	`CREATE TABLE IF NOT EXISTS gitopsify_sessions (
+		id text PRIMARY KEY,
+		username text NOT NULL,
+		via text NOT NULL,
+		ip text NOT NULL DEFAULT '',
+		user_agent text NOT NULL DEFAULT '',
+		created_at timestamptz NOT NULL,
+		expires_at timestamptz NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS gitopsify_sessions_user ON gitopsify_sessions (username, created_at DESC)`,
 	// A run's lock is a lease (no connection is held while pushing).
 	`ALTER TABLE gitopsify_runs ADD COLUMN IF NOT EXISTS lock_owner text NOT NULL DEFAULT ''`,
 	`ALTER TABLE gitopsify_runs ADD COLUMN IF NOT EXISTS lock_until timestamptz`,
@@ -482,6 +491,64 @@ func (p *pgStore) reapRuns(ctx context.Context, keep []string, staleAfter time.D
 		return nil
 	})
 	return out, err
+}
+
+func (p *pgStore) createSession(ctx context.Context, s SessionInfo) error {
+	_, err := p.pool.Exec(ctx, `
+		INSERT INTO gitopsify_sessions (id, username, via, ip, user_agent, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		s.ID, noNUL(s.Username), s.Via, s.IP, s.UserAgent, s.CreatedAt, s.ExpiresAt)
+	return err
+}
+
+func (p *pgStore) hasSession(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := p.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM gitopsify_sessions WHERE id = $1 AND expires_at > now())`, id).Scan(&ok)
+	return ok, err
+}
+
+const sessionColumns = `id, username, via, ip, user_agent, created_at, expires_at`
+
+func scanSession(row pgx.CollectableRow) (SessionInfo, error) {
+	var s SessionInfo
+	err := row.Scan(&s.ID, &s.Username, &s.Via, &s.IP, &s.UserAgent, &s.CreatedAt, &s.ExpiresAt)
+	s.CreatedAt, s.ExpiresAt = s.CreatedAt.UTC(), s.ExpiresAt.UTC()
+	return s, err
+}
+
+func (p *pgStore) getSession(ctx context.Context, id string) (*SessionInfo, error) {
+	rows, err := p.pool.Query(ctx, `SELECT `+sessionColumns+` FROM gitopsify_sessions WHERE id = $1 AND expires_at > now()`, noNUL(id))
+	if err != nil {
+		return nil, err
+	}
+	s, err := pgx.CollectExactlyOneRow(rows, scanSession)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNotFound
+	}
+	return &s, err
+}
+
+func (p *pgStore) listSessions(ctx context.Context, username string) ([]SessionInfo, error) {
+	rows, err := p.pool.Query(ctx, `
+		SELECT `+sessionColumns+` FROM gitopsify_sessions
+		WHERE ($1 = '' OR username = $1) AND expires_at > now() ORDER BY created_at DESC, id DESC`, noNUL(username))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanSession)
+}
+
+func (p *pgStore) deleteSession(ctx context.Context, id string) error {
+	tag, err := p.pool.Exec(ctx, `DELETE FROM gitopsify_sessions WHERE id = $1`, noNUL(id))
+	if err == nil && tag.RowsAffected() == 0 {
+		return errNotFound
+	}
+	return err
+}
+
+func (p *pgStore) pruneSessions(ctx context.Context) error {
+	_, err := p.pool.Exec(ctx, `DELETE FROM gitopsify_sessions WHERE expires_at <= now()`)
+	return err
 }
 
 func (p *pgStore) appendAudit(ctx context.Context, e AuditEvent) error {

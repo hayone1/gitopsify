@@ -138,6 +138,17 @@ export interface AuditEvent {
   request?: string
 }
 
+export interface Session {
+  id: string
+  username: string
+  via: string
+  ip?: string
+  userAgent?: string
+  createdAt: string
+  expiresAt: string
+  current?: boolean
+}
+
 const ranks: Record<string, number> = { viewer: 1, operator: 2, admin: 3 }
 
 export function atLeast(role: Role | undefined, want: Exclude<Role, ''>): boolean {

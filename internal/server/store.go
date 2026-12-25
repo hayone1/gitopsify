@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -91,6 +92,16 @@ type store interface {
 	// replica's), that had no heartbeat for staleAfter (by the store's
 	// clock), and returns them.
 	reapRuns(ctx context.Context, keep []string, staleAfter time.Duration, fail func(*Run)) ([]Run, error)
+	createSession(ctx context.Context, s SessionInfo) error
+	// hasSession reports whether an unexpired session exists.
+	hasSession(ctx context.Context, id string) (bool, error)
+	getSession(ctx context.Context, id string) (*SessionInfo, error)
+	// listSessions returns the unexpired sessions of username (empty:
+	// everyone's), newest first.
+	listSessions(ctx context.Context, username string) ([]SessionInfo, error)
+	deleteSession(ctx context.Context, id string) error
+	// pruneSessions deletes the expired sessions.
+	pruneSessions(ctx context.Context) error
 	appendAudit(ctx context.Context, e AuditEvent) error
 	queryAudit(ctx context.Context, q auditQuery) ([]AuditEvent, error)
 	pruneAudit(ctx context.Context, before time.Time) error
@@ -100,7 +111,8 @@ type store interface {
 }
 
 // fileStore keeps everything under the data directory:
-// runs/<id>/{run.json,log.jsonl,<blobs>} and audit/audit-<day>.jsonl.
+// runs/<id>/{run.json,log.jsonl,<blobs>}, audit/audit-<day>.jsonl and
+// sessions.json.
 type fileStore struct {
 	runsDir, auditDir string
 
@@ -113,15 +125,23 @@ type fileStore struct {
 	auditDay string
 	audit    *os.File
 	locks    keyLocks
+
+	sessMu       sync.Mutex
+	sessions     map[string]SessionInfo
+	sessionsPath string
 }
 
 func newFileStore(dataDir string) (*fileStore, error) {
 	f := &fileStore{runsDir: filepath.Join(dataDir, "runs"), auditDir: filepath.Join(dataDir, "audit"),
-		runs: map[string]Run{}, owners: map[string]string{}, cancels: map[string]bool{}}
+		runs: map[string]Run{}, owners: map[string]string{}, cancels: map[string]bool{},
+		sessions: map[string]SessionInfo{}, sessionsPath: filepath.Join(dataDir, "sessions.json")}
 	for _, d := range []string{f.runsDir, f.auditDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
+	}
+	if err := f.loadSessions(); err != nil {
+		return nil, err
 	}
 	entries, err := os.ReadDir(f.runsDir)
 	if err != nil {
@@ -399,6 +419,118 @@ func (f *fileStore) reapRuns(_ context.Context, keep []string, _ time.Duration, 
 		}
 	}
 	return out, nil
+}
+
+func (f *fileStore) loadSessions() error {
+	b, err := os.ReadFile(f.sessionsPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var list []SessionInfo
+	if json.Unmarshal(b, &list) != nil {
+		return nil // damaged: everyone signs in again
+	}
+	for _, s := range list {
+		f.sessions[s.ID] = s
+	}
+	return nil
+}
+
+// saveSessions writes next to sessions.json and, once it is on disk, makes
+// it the sessions in use (callers hold sessMu).
+func (f *fileStore) saveSessions(next map[string]SessionInfo) error {
+	list := make([]SessionInfo, 0, len(next))
+	for _, s := range next {
+		list = append(list, s)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	b, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(f.sessionsPath), ".sessions-*.json") // 0600
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(b)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), f.sessionsPath)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	f.sessions = next
+	return nil
+}
+
+func (f *fileStore) createSession(_ context.Context, s SessionInfo) error {
+	f.sessMu.Lock()
+	defer f.sessMu.Unlock()
+	next := maps.Clone(f.sessions)
+	next[s.ID] = s
+	return f.saveSessions(next)
+}
+
+func (f *fileStore) hasSession(ctx context.Context, id string) (bool, error) {
+	_, err := f.getSession(ctx, id)
+	return err == nil, nil
+}
+
+func (f *fileStore) getSession(_ context.Context, id string) (*SessionInfo, error) {
+	f.sessMu.Lock()
+	defer f.sessMu.Unlock()
+	s, ok := f.sessions[id]
+	if !ok || !s.ExpiresAt.After(time.Now()) {
+		return nil, errNotFound
+	}
+	return &s, nil
+}
+
+func (f *fileStore) listSessions(_ context.Context, username string) ([]SessionInfo, error) {
+	f.sessMu.Lock()
+	defer f.sessMu.Unlock()
+	var out []SessionInfo
+	for _, s := range f.sessions {
+		if (username == "" || s.Username == username) && s.ExpiresAt.After(time.Now()) {
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out, nil
+}
+
+func (f *fileStore) deleteSession(_ context.Context, id string) error {
+	f.sessMu.Lock()
+	defer f.sessMu.Unlock()
+	if _, ok := f.sessions[id]; !ok {
+		return errNotFound
+	}
+	next := maps.Clone(f.sessions)
+	delete(next, id)
+	return f.saveSessions(next)
+}
+
+func (f *fileStore) pruneSessions(context.Context) error {
+	f.sessMu.Lock()
+	defer f.sessMu.Unlock()
+	next := maps.Clone(f.sessions)
+	maps.DeleteFunc(next, func(_ string, s SessionInfo) bool { return !s.ExpiresAt.After(time.Now()) })
+	if len(next) == len(f.sessions) {
+		return nil
+	}
+	return f.saveSessions(next)
 }
 
 func (f *fileStore) appendAudit(_ context.Context, e AuditEvent) error {
