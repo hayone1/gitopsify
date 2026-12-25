@@ -1,8 +1,8 @@
 # gitopsify
 
-Go CLI that turns a running Kubernetes cluster into a GitOps repository (Argo
-CD, Flux, Kustomize), and, through providers, other tools' state into Terraform
-or Crossplane. `docs/DESIGN.md` and `docs/development.md` have the details; this
+Go CLI that generates GitOps repositories (Argo CD, Flux, Kustomize) from running
+Kubernetes clusters and, through providers, Terraform or Crossplane from other
+tools such as Grafana. `docs/DESIGN.md` and `docs/development.md` have the details; this
 file is the short version for agents working on the code.
 
 ## Every session
@@ -33,3 +33,16 @@ file is the short version for agents working on the code.
 - `.env` holds credentials (git-ignored): never print or commit it.
 - The `skills/` directory is user-facing (shipped in the binary and the
   plugin); agent instructions for maintainers live here and in `.claude/`.
+
+## Writing
+
+User-facing text (README, docs, CLI help, UI, release notes) should read like
+other CNCF projects' docs (Velero, Flux, Helmfile, stern):
+
+- Say what a thing is or does, then how to use it: "gitopsify is a CLI tool that
+  ...", "Use `--tool` to choose one", "You need ...".
+- Conventional headings: Installation, Quick start, Features, Limitations, FAQ.
+- No slogans, rhetorical contrasts ("X, not Y"), aphorisms, or sentence fragments
+  joined with colons. No bold lead-in on every bullet. No em dashes.
+- Mention that gitopsify also exports tools outside Kubernetes wherever it is
+  introduced.

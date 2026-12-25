@@ -1,11 +1,9 @@
-# Migrating with an AI coding agent
+# AI agents
 
-gitopsify does the deterministic part of a migration. The rest needs judgement,
-credentials and other tools: choosing a setup, creating the repository on your
-Git host, installing controllers in the target, loading Secrets into a secret
-manager, reading the report and checking the result. gitopsify ships **agent
-skills** so an AI coding agent can do that part with you, the same way every
-time.
+gitopsify includes skills for AI coding agents. With these, an agent can help you with
+the whole migration, including the steps that gitopsify does not do itself, such as
+creating the repository on your Git host, installing controllers and loading Secrets
+into a secret manager.
 
 ## The skills
 
@@ -19,10 +17,9 @@ time.
 | `gitopsify-troubleshoot` | fix apps that don't sync after bootstrap |
 | `gitopsify-export` | turn Grafana (or another tool with a provider) into Terraform or Crossplane with `gitopsify export` |
 
-The skills are opinionated, recommending a default for each decision, while
-still covering the alternatives. They tell the agent never to change a cluster,
-create repositories or keys without your explicit yes, never to print Secret
-values, and never to touch the source cluster.
+The skills recommend a default for each decision and also cover the alternatives. They
+instruct the agent to ask before it changes a cluster or creates repositories or keys,
+to never print Secret values and to never change the source cluster.
 
 ## Installing
 
@@ -71,7 +68,7 @@ The agent asks what it can't find out, proposes a setup, runs `gitopsify
 doctor` and `scan`, and walks you through the rest. Skills are also available
 by name, for example `/gitopsify:gitopsify-git-remote` in Claude Code.
 
-## Writing your own
+## Customizing the skills
 
 The skills are plain Markdown in [skills/](../skills), in the open Agent Skills
 format. Copy one to your agent's skills directory and adapt it to your

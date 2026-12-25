@@ -1,11 +1,12 @@
-# Argo CD, Flux or plain Kustomize
+# GitOps tools
 
-`--tool` decides how far gitopsify takes you. All three write the same clean
-apps under `apps/`; they differ in what drives them.
+gitopsify can generate repositories for Argo CD, Flux or plain Kustomize. Use `--tool`
+to choose one. The manifests under `apps/` are the same for all of them.
 
 ## Plain Kustomize (`--tool none`)
 
-For any deployment tool, or for a first rollout by hand. Each app is a
+Use this if you have another deployment tool, or want to apply the manifests yourself.
+Each app is a
 Kustomization (`apps/<app>/envs/<env>`), Helm apps carry their values and a
 `helmCharts:` entry, and `apply-<env>.sh` applies everything in order:
 
@@ -47,11 +48,12 @@ environments; the AppProject is `gitopsify-<env>` unless you set `--project`.
 Sync uses server-side apply, automated sync with self-heal, retries with
 backoff, and `CreateNamespace` only where the Namespace isn't migrated.
 
-The bootstrap settings matter: Argo CD dropped health checks for
-`Application` objects in 1.8, which makes app-of-apps sync waves meaningless,
-so gitopsify restores that health check; it also selects annotation-based
-resource tracking, so charts' `app.kubernetes.io/instance` labels don't
-confuse Argo CD.
+The generated Argo CD install changes two default settings:
+
+- It restores the health check for `Application` objects, which Argo CD removed in 1.8.
+  Without it, sync waves have no effect with the app-of-apps pattern.
+- It uses annotation-based resource tracking, so that the
+  `app.kubernetes.io/instance` labels set by charts do not confuse Argo CD.
 
 ## Flux (`--tool flux`)
 
@@ -81,7 +83,7 @@ It doesn't need the source cluster. `--known-hosts` is required for Flux over
 SSH; Argo CD already knows GitHub, GitLab, Bitbucket and Azure DevOps and gets
 any other host from `--known-hosts`.
 
-Already running Argo CD or Flux? Don't bootstrap a second one. Add the
+If you already run Argo CD or Flux, do not use `bootstrap`. Add the
 repository to your installation and apply `argocd/<env>/root.yaml`, or the
 `clusters/<env>/flux-system/gotk-sync.yaml` objects, yourself.
 

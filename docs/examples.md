@@ -1,7 +1,7 @@
 # Examples
 
-Recipes for common situations. Each one works on its own; combine them freely.
-Flags can always move into `gitopsify.yaml` instead ([configuration](configuration.md)).
+Examples for common setups. You can combine them, and set the same options in
+`gitopsify.yaml` instead of flags. See [Configuration](configuration.md).
 
 - [Looking around](#looking-around)
 - [Choosing what to migrate](#choosing-what-to-migrate)

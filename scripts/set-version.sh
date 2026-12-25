@@ -14,7 +14,7 @@ sed -i.bak -e "s/^version: .*/version: $v/" -e "s/^appVersion: .*/appVersion: \"
 # The versions the installation docs name.
 sed -i.bak -E -e "s/GITOPSIFY_VERSION=v[0-9][^ ]*/GITOPSIFY_VERSION=v$v/" docs/install.md docs/scheduled-sync.md
 sed -i.bak -E -e "s#releases/download/v[^/]*/#releases/download/v$v/#" -e "s/gitopsify_[0-9].*_linux_amd64/gitopsify_${v}_linux_amd64/" \
-  -e "s#(oci://ghcr.io/hayone1/[a-z/]*gitopsify):[^ ]*#\1:$v#" docs/install.md
+  -e "s#(oci://[a-z.]+/[a-z0-9/]*gitopsify):[^ ]*#\1:$v#" docs/install.md
 rm -f docs/install.md.bak docs/scheduled-sync.md.bak
 scripts/release-notes.sh "v$v" >/dev/null
 echo "plugin, extension, chart and docs set to $v; open a pull request, merge it, then tag main: git tag v$v && git push origin v$v"

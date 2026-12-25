@@ -160,28 +160,28 @@ func (o *options) endTelemetry(err error) {
 func newRoot(o *options) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "gitopsify",
-		Short: "Turn what runs in a Kubernetes cluster into a GitOps repository",
-		Long: `gitopsify reads the objects and Helm releases of a running cluster and writes a
-GitOps repository that rebuilds them in another cluster, or lets Argo CD or Flux
-take over the same cluster.
+		Short: "Generate GitOps repositories and Terraform from running infrastructure",
+		Long: `gitopsify generates GitOps repositories and Terraform from infrastructure that is
+already running.
 
-It strips runtime fields and defaults, leaves out system and controller-generated
-objects (and says why), keeps Helm releases as charts, orders CRDs, operators and
-workloads, keeps Secrets out of Git in plain text, and can install Argo CD or Flux
-and point it at the result.
+For Kubernetes clusters, it writes a Git repository for Argo CD, Flux or plain
+Kustomize. Use it to set up another cluster, or to manage the same cluster with
+GitOps:
 
-Typical flow:
-  gitopsify init                       # describe the migration in gitopsify.yaml
-  gitopsify scan                       # see what would be migrated and what's left out
+  gitopsify init                       # create a gitopsify.yaml
+  gitopsify scan                       # list what will be migrated
   gitopsify generate                   # write the repository
-  gitopsify check --env uat            # preflight against the target cluster
-  gitopsify diff --env uat             # what the first sync would change
-  gitopsify bootstrap --env uat        # install Argo CD/Flux and apply the root object
+  gitopsify check --env uat            # check the target cluster
+  gitopsify diff --env uat             # show what the first sync will change
+  gitopsify bootstrap --env uat        # install Argo CD or Flux and start syncing
 
-or all at once: gitopsify migrate
+"gitopsify migrate" runs these steps in one go.
 
-Other tools (Grafana, ...) become Terraform or Crossplane configuration through
-providers: gitopsify provider search, then gitopsify export <provider>.`,
+For other tools such as Grafana, it writes Terraform or Crossplane configuration
+that imports the existing resources:
+
+  gitopsify provider install grafana
+  gitopsify export grafana`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       versionString(),

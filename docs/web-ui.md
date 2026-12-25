@@ -1,9 +1,9 @@
 # Web UI
 
-gitopsify has a web UI for everything the CLI does: scan a cluster, pick the
-apps, choose the GitOps tool and how Secrets reach Git, review the result, and
-push it. It also exports tools such as Grafana to Terraform or Crossplane
-through providers. It runs in two ways:
+You can use the web UI to scan a cluster, select apps, generate a repository, review it
+and push it. It can also export tools such as Grafana to Terraform or Crossplane.
+
+There are two ways to run it:
 
 | | `gitopsify ui` | `gitopsify server` (or the Helm chart) |
 |---|---|---|
@@ -13,8 +13,8 @@ through providers. It runs in two ways:
 | Who may do what | you, everything | roles per cluster and tool, from groups |
 | Audit log | yes | yes |
 
-Every run produces the same configuration file the CLI uses, so what someone
-clicked together runs in CI too (`gitopsify generate --config ...`,
+Every run produces the same configuration file that the CLI uses, so you can run it in
+CI as well (`gitopsify generate --config ...`,
 `gitopsify export --config ... --no-input`). Clusters in it are named as the
 server knows them: in CI, point `--context` (or the file's `context`) at your
 kubeconfig's names.

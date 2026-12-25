@@ -49,7 +49,7 @@ function signIn() {
       <img src="/favicon.svg" alt="" class="size-12">
       <div>
         <h1 class="text-2xl font-semibold">gitopsify</h1>
-        <p class="text-sm text-(--ui-text-muted)">Running clusters and tools, into Git.</p>
+        <p class="text-sm text-(--ui-text-muted)">GitOps and Terraform from running infrastructure</p>
       </div>
 
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :description="error" class="text-left" />

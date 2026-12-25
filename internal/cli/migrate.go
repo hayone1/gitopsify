@@ -16,7 +16,7 @@ func newMigrate(o *options) *cobra.Command {
 	var skipCheck, skipBootstrap bool
 	cmd := &cobra.Command{
 		Use:   "migrate",
-		Short: "Generate, push, check and bootstrap in one go",
+		Short: "Run generate, push, check and bootstrap",
 		Long: `Runs the whole migration for one environment:
   1. scan the source cluster and write the repository (generate)
   2. commit, and push with --push

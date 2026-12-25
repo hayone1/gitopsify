@@ -1,23 +1,23 @@
-name: Something is wrong
-description: gitopsify failed, or generated something it shouldn't have
+name: Bug report
+description: Report a bug in gitopsify
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        **Never paste Secrets, kubeconfigs, tokens or a whole cluster dump.** Check names and hostnames too: this is public.
+        Please do not post Secrets, kubeconfigs, tokens or full cluster dumps. Issues are public, so check for internal names and hostnames as well.
   - type: textarea
     id: what
     attributes:
-      label: What happened, and what did you expect?
-      placeholder: The command you ran, its output, and what should have come out instead.
+      label: What happened, and what did you expect to happen?
+      placeholder: The command you ran and its output
     validations:
       required: true
   - type: textarea
     id: object
     attributes:
-      label: The smallest object or file that shows it
-      description: A made-up or cleaned manifest, or the part of gitopsify.yaml that matters.
+      label: Manifest or configuration to reproduce it
+      description: A minimal manifest, or the relevant part of your gitopsify.yaml.
       render: yaml
   - type: input
     id: version
@@ -34,5 +34,5 @@ body:
   - type: dropdown
     id: part
     attributes:
-      label: Where
-      options: [Command line, Web UI or team server, Export (Grafana and other tools), AI agent skills, Installing]
+      label: Component
+      options: [CLI, Web UI or server, Export and providers, AI agent skills, Installation]

@@ -1,9 +1,8 @@
 # Environments and transforms
 
-One source cluster often becomes several environments: `uat` and `prod` built
-from the same Git repository, each with its own hostnames, registries, storage
-and sizes. gitopsify writes what they share once and what differs per
-environment.
+You can generate multiple environments from one source cluster, for example `uat` and
+`prod`. Shared manifests are written once, and each environment has an overlay with its
+own hostnames, registries, storage classes and sizes.
 
 ## Defining environments
 
@@ -50,8 +49,8 @@ tree per environment, each meant to be its own repository, with
 `environments[].repoURL`. Use it when environments have different owners or
 access rules.
 
-Branches per environment aren't offered: Argo CD and Flux maintainers advise
-against them (merges drift, and there's no single view of the differences).
+One branch per environment is not supported. The Argo CD and Flux maintainers
+recommend against it.
 
 ## Transforms
 
@@ -95,10 +94,10 @@ When an environment transform changes an object's name or namespace, a patch
 can't express it; that environment's overlay then holds full copies of the
 app's objects instead.
 
-## What usually differs
+## What to change per environment
 
-The [portability warnings](concepts.md#portability-checks) point at most of
-these. A checklist:
+These usually need to change. The [portability warnings](concepts.md#portability-checks)
+in the report point out most of them:
 
 - hostnames in Ingresses, routes, config and Helm values: `replace`;
 - image registries: `image`;

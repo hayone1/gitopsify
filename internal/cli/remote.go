@@ -324,7 +324,7 @@ func newWhoami(o *options) *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
 		Use:   "whoami",
-		Short: "Show who you are on a gitopsify server, and your roles",
+		Short: "Show the signed-in user and their roles",
 		Long: `Asks the current gitopsify server (or --remote) who you are signed in as and
 which roles you have on its clusters and tools. --all lists the saved sign-ins
 instead, without asking any server.`,
@@ -431,7 +431,7 @@ func newRun(o *options) *cobra.Command {
 	rf := &remoteFlags{}
 	cmd := &cobra.Command{
 		Use:   "run",
-		Short: "Start and follow migrations and exports on a gitopsify server",
+		Short: "Manage runs on a gitopsify server",
 		Long: `Runs migrations, scans and exports on a gitopsify server instead of this machine:
 the server reaches the clusters, tools and Git repositories with its own
 credentials, checks your role, and keeps the log, the files and an audit trail,

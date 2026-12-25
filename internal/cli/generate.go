@@ -41,7 +41,7 @@ func newGenerate(o *options) *cobra.Command {
 	var g gitFlags
 	cmd := &cobra.Command{
 		Use:   "generate",
-		Short: "Write the GitOps repository",
+		Short: "Generate the GitOps repository",
 		Long: `Runs the whole pipeline against the source cluster and writes the repository.
 
 Maturity levels:

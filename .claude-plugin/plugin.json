@@ -2,7 +2,7 @@
   "name": "gitopsify",
   "displayName": "gitopsify",
   "version": "0.3.0-rc.1",
-  "description": "Migrate what runs in a Kubernetes cluster into a GitOps repository for Argo CD, Flux or Kustomize with the gitopsify CLI: setup decisions, cluster access, Git remotes on any host, Secrets, takeover and troubleshooting.",
+  "description": "Generate GitOps repositories and Terraform from running clusters and tools with the gitopsify CLI. Covers setup, cluster access, Git remotes, Secrets, takeover and troubleshooting.",
   "author": {
     "name": "gitopsify maintainers",
     "url": "https://github.com/hayone1/gitopsify"

@@ -1,30 +1,30 @@
-name: I tried it on a real cluster
-description: How it went, good or bad. This helps most while gitopsify is young.
+name: Feedback
+description: You tried gitopsify on a real cluster. Tell us how it went!
 labels: [feedback]
 body:
   - type: markdown
     attributes:
       value: |
-        Rough numbers are enough. **Leave out Secrets, internal names and hostnames.**
+        Rough numbers are fine. Please leave out Secrets, internal names and hostnames.
   - type: input
     id: cluster
     attributes:
-      label: What did you point it at?
+      label: What did you use it on?
       placeholder: "EKS 1.35, about 40 apps, half of them Helm"
     validations:
       required: true
   - type: textarea
     id: missed
     attributes:
-      label: What did it leave out that belongs in Git, or include that doesn't?
+      label: Did it skip something you needed, or include something you did not?
   - type: textarea
     id: edits
     attributes:
-      label: What did you change by hand before you could use the result?
+      label: What did you have to change by hand?
   - type: textarea
     id: stuck
     attributes:
-      label: Where did you get stuck, or stop?
+      label: Where did you get stuck?
   - type: input
     id: version
     attributes:

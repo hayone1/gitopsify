@@ -36,7 +36,7 @@ nfpms:
     vendor: gitopsify
     homepage: https://github.com/hayone1/gitopsify
     maintainer: gitopsify maintainers <hayone1@users.noreply.github.com>
-    description: Turn what runs in a Kubernetes cluster into a GitOps repository for Argo CD, Flux or plain Kustomize.
+    description: Generate GitOps repositories and Terraform from running clusters and tools
     license: Apache-2.0
     formats: [deb, rpm, apk, archlinux]
     bindir: /usr/bin
@@ -70,12 +70,13 @@ release:
     Install: `curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh`
     (Windows: `irm https://raw.githubusercontent.com/hayone1/gitopsify/main/install.ps1 | iex`)
 
-# brew install hayone1/tap/gitopsify, for final releases, once the repository
-# hayone1/homebrew-tap and the secret HOMEBREW_TAP_KEY exist (the private half
-# of a deploy key that may write there; docs/development.md).
+# Package managers. Each one is published only for final releases, and only when
+# its key or token is set as a secret of this repository (docs/development.md).
+
+# brew install hayone1/tap/gitopsify
 homebrew_casks:
   - homepage: https://github.com/hayone1/gitopsify
-    description: Turn a running Kubernetes cluster into a GitOps repository
+    description: Generate GitOps repositories and Terraform from running clusters and tools
     skip_upload: '{{ if index .Env "HOMEBREW_TAP_KEY" }}auto{{ else }}true{{ end }}'
     repository:
       owner: hayone1
@@ -98,16 +99,73 @@ homebrew_casks:
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/gitopsify"]
           end
 
-# Package managers that need a repository of their own. Create the repository
-# and a token secret, then uncomment.
-#
-# scoops:
-#   - repository: {owner: hayone1, name: scoop-bucket, token: "{{ .Env.TAP_GITHUB_TOKEN }}"}
-#     homepage: https://github.com/hayone1/gitopsify
-#     description: Turn a running Kubernetes cluster into a GitOps repository
-#     license: Apache-2.0
-# winget:
-#   - publisher: hayone1
-#     short_description: Turn a running Kubernetes cluster into a GitOps repository
-#     license: Apache-2.0
-#     repository: {owner: hayone1, name: winget-pkgs, token: "{{ .Env.TAP_GITHUB_TOKEN }}"}
+# scoop bucket add hayone1 https://github.com/hayone1/scoop-bucket
+# scoop install gitopsify
+scoops:
+  - homepage: https://github.com/hayone1/gitopsify
+    description: Generate GitOps repositories and Terraform from running clusters and tools
+    license: Apache-2.0
+    directory: bucket
+    skip_upload: '{{ if index .Env "SCOOP_BUCKET_KEY" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: hayone1
+      name: scoop-bucket
+      git:
+        url: ssh://git@github.com/hayone1/scoop-bucket.git
+        private_key: '{{ index .Env "SCOOP_BUCKET_KEY" }}'
+    commit_author:
+      name: gitopsify release
+      email: hayone1@users.noreply.github.com
+
+# winget install hayone1.gitopsify: opens a pull request in microsoft/winget-pkgs
+# from the fork hayone1/winget-pkgs.
+winget:
+  - publisher: hayone1
+    publisher_url: https://github.com/hayone1
+    publisher_support_url: https://github.com/hayone1/gitopsify/issues
+    homepage: https://github.com/hayone1/gitopsify
+    short_description: Generate GitOps repositories and Terraform from running clusters and tools
+    license: Apache-2.0
+    license_url: https://github.com/hayone1/gitopsify/blob/main/LICENSE
+    tags: [argocd, cli, flux, gitops, kubernetes, terraform]
+    skip_upload: '{{ if index .Env "WINGET_TOKEN" }}auto{{ else }}true{{ end }}'
+    repository:
+      owner: hayone1
+      name: winget-pkgs
+      branch: "gitopsify-{{ .Version }}"
+      token: '{{ index .Env "WINGET_TOKEN" }}'
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+    commit_author:
+      name: gitopsify release
+      email: hayone1@users.noreply.github.com
+
+# yay -S gitopsify-bin
+aurs:
+  - name: gitopsify-bin
+    homepage: https://github.com/hayone1/gitopsify
+    description: Generate GitOps repositories and Terraform from running clusters and tools
+    license: Apache-2.0
+    maintainers: ["hayone1 <hayone1@users.noreply.github.com>"]
+    provides: [gitopsify]
+    conflicts: [gitopsify]
+    optdepends:
+      - "git: push the generated repository"
+      - "helm: diff and apply Helm apps"
+      - "kubectl: run the generated apply script"
+    skip_upload: '{{ if index .Env "AUR_KEY" }}auto{{ else }}true{{ end }}'
+    private_key: '{{ index .Env "AUR_KEY" }}'
+    git_url: ssh://aur@aur.archlinux.org/gitopsify-bin.git
+    commit_author:
+      name: gitopsify release
+      email: hayone1@users.noreply.github.com
+    package: |-
+      install -Dm755 ./gitopsify "${pkgdir}/usr/bin/gitopsify"
+      install -Dm644 ./LICENSE "${pkgdir}/usr/share/licenses/gitopsify-bin/LICENSE"
+      install -Dm644 ./completions/gitopsify.bash "${pkgdir}/usr/share/bash-completion/completions/gitopsify"
+      install -Dm644 ./completions/gitopsify.zsh "${pkgdir}/usr/share/zsh/site-functions/_gitopsify"
+      install -Dm644 ./completions/gitopsify.fish "${pkgdir}/usr/share/fish/vendor_completions.d/gitopsify.fish"

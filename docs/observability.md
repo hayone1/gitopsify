@@ -1,14 +1,14 @@
-# Observability: OpenTelemetry
+# Observability
 
 gitopsify sends OpenTelemetry traces, metrics and logs when the standard
-`OTEL_*` environment variables ask for it. This covers `gitopsify server` (and
-the Helm chart), `gitopsify ui` and every CLI command. With none of them set,
-nothing is started and nothing is sent. The server also serves Prometheus
+`OTEL_*` environment variables are set. This covers `gitopsify server` (and
+the Helm chart), `gitopsify ui` and every CLI command. It is
+disabled by default. The server also serves Prometheus
 metrics on `/metrics` ([web UI guide](web-ui.md)).
 
-## Turning it on
+## Enabling OpenTelemetry
 
-Point gitopsify at a collector's OTLP/HTTP endpoint:
+Set the OTLP/HTTP endpoint of your collector:
 
 ```sh
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.observability:4318

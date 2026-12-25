@@ -45,7 +45,7 @@ func newExport(o *options) *cobra.Command {
 	f := &exportFlags{}
 	cmd := &cobra.Command{
 		Use:   "export [provider]",
-		Short: "Turn a tool's live state (Grafana, ...) into Terraform or Crossplane",
+		Short: "Export Grafana and other tools to Terraform or Crossplane",
 		Long: `Reads what a tool holds through a provider (see "gitopsify provider") and writes
 it as Terraform and/or Crossplane configuration: one Terraform root module and
 one Kustomization per instance and partition (Grafana organization, Keycloak

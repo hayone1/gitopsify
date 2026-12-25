@@ -1,13 +1,11 @@
-# Keeping the repository up to date on a schedule
+# Scheduled sync
 
-A migration is rarely a one-off. The `test` cluster keeps changing by hand
-after the first export, or someone runs `kubectl edit` in a cluster Argo CD
-manages. Run gitopsify on a schedule and let it open a pull request when the
-cluster and Git differ. Reviewers merge what should be kept, and the GitOps
-tool rolls it out.
+You can run gitopsify on a schedule to keep a repository up to date. When the cluster
+no longer matches Git, for example because someone used `kubectl edit`, gitopsify pushes
+the changes to a branch and you can open a pull request for them.
 
-gitopsify has no controller for this. A CronJob or CI job runs the same
-commands you would, and is built from these pieces:
+gitopsify does not have a controller for this. You run it from a Kubernetes CronJob or
+your CI system, with these options:
 
 | | |
 |---|---|

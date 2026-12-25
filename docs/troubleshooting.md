@@ -1,12 +1,11 @@
-# Troubleshooting and questions
+# Troubleshooting
 
-Start with `gitopsify doctor`: it checks your tools, configuration, cluster
-access and permissions, and Git remotes in one go, and explains each problem.
+Run `gitopsify doctor` first. It checks your tools, configuration, cluster access,
+permissions and Git remotes.
 
-## Connecting
+## Connection errors
 
-See [Cluster access](authentication.md#when-it-doesnt-connect): every
-connection error comes with what to do.
+See [Cluster access](authentication.md#when-it-doesnt-connect).
 
 ## Scanning and generating
 
@@ -46,7 +45,7 @@ too, or exclude the objects.
 `--storage-class standard=gp3`, or a transform per environment.
 
 **`diff` shows changes on a cluster that already runs the apps.** Usually
-Helm drift or fields another tool owns; see [Takeover](takeover.md#2-make-the-diff-clean).
+Helm drift or fields another tool owns; see [Takeover](takeover.md#2-review-the-diff).
 
 ## After bootstrap
 
@@ -61,15 +60,15 @@ Helm drift or fields another tool owns; see [Takeover](takeover.md#2-make-the-di
 | `knownhosts: key is unknown` (Flux) | `--known-hosts` is missing or for another host |
 | An app stays `OutOfSync` | A controller rewrites a field that Git sets; drop the field with a `remove` transform |
 
-## Questions
+## FAQ
 
 **Does gitopsify change my source cluster?** No. It only reads it. Only
 `adopt`, `bootstrap` and `migrate` change a cluster, and only the environment
 you name.
 
-**Does it copy data?** No. Persistent volume data and images stay where they
-are. Use Velero or `crane transfer-pvc` for data and your registry's
-replication for images, before you switch traffic.
+**Does it copy data?** No. For persistent volumes, use [pv-migrate](https://github.com/utkuozdemir/pv-migrate),
+`crane transfer-pvc` or Velero. For images, use your registry's replication. Do this
+before you switch traffic to the new cluster.
 
 **Can it convert between Argo CD and Flux?** No. Objects one of them already
 manages are left out by default, because their source is already in Git.

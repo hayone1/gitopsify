@@ -26,7 +26,7 @@ unexplained.
 | `references <object>, which does not exist in the source cluster` | A ConfigMap, Secret, ServiceAccount or PVC a workload names is missing. It may be created at runtime by an operator, or the workload is already broken. Ask; create it or note it |
 | `depends on <object>, which belongs to Helm release <x> that is not migrated` | Include that release (`-r helm/<ns>/<name>`), or make sure the target has it |
 | `is pinned to node <n>`, `selects node ... by hostname`, `requires specific nodes by name` | Node names don't carry over. Replace with node labels (a `set`/`remove` transform per environment, or change the source) |
-| `mounts hostPath`, `is a hostPath/local volume` | The data lives on one node. Plan a data move (Velero, `crane transfer-pvc`, application backup) or use a StorageClass in the target |
+| `mounts hostPath`, `is a hostPath/local volume` | The data lives on one node. Plan a data move (pv-migrate, `crane transfer-pvc`, Velero, application backup) or use a StorageClass in the target |
 | `is a statically provisioned <type> volume` | The PV points at existing storage (NFS export, cloud disk). Either the target can reach the same storage (fine for NFS), or drop the PV (`scope.rules` exclude) and let a StorageClass provision a new volume, then restore data |
 | `is created from VolumeSnapshot <x>` | The snapshot must exist in the target first, or remove the `dataSource` |
 | `runs image <x> from a registry local to the source cluster` | Push the image to a registry the target can pull from, then add an `image` transform (`--image-registry localhost:5000=ghcr.io/acme`) |

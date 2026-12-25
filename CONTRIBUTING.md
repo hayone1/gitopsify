@@ -1,40 +1,63 @@
 # Contributing to gitopsify
 
-Reports from real clusters help most: what gitopsify left out, included or
-wrote wrongly for yours.
+Thanks for your interest in gitopsify! Bug reports, feature requests, docs fixes
+and code are all welcome.
 
-## Reporting a problem
+## Reporting issues
 
-[Open an issue](https://github.com/hayone1/gitopsify/issues/new/choose) with the
-version, the command, and the smallest object that shows it.
-**Never paste Secrets, kubeconfigs or a whole cluster dump**, and check names
-and hostnames before you post a report or manifest. Vulnerabilities go through
-[SECURITY.md](SECURITY.md) instead.
+[Open an issue](https://github.com/hayone1/gitopsify/issues/new/choose) and include
+the gitopsify version, the command you ran and, if you can, a small manifest that
+reproduces the problem.
 
-## Changing the code
+Please do not post Secrets, kubeconfigs or full cluster dumps. Check for internal
+names and hostnames as well. For security issues, see [SECURITY.md](SECURITY.md).
 
-You need the Go version in `go.mod`, plus `kubectl` and Helm 3 for the tests that
-build the generated Kustomizations. The web UI (`ui/`) needs Node 26 and pnpm.
+If you tried gitopsify on a real cluster, we would like to hear how it went, even
+if everything worked. There is an issue template for that.
+
+## Development
+
+You need:
+
+* the Go version from `go.mod`
+* `kubectl` and Helm 3 for the tests
+* Node 26 and pnpm if you work on the web UI in `ui/`
+
+Build, test and lint:
 
 ```sh
 make build test lint
-make golden              # after a change to what gitopsify generates
-make docs                # after a change to a command, a flag or the configuration
 ```
 
-- For anything bigger than a fix, open an issue first, so we agree on the
-  behaviour before you spend time on it.
-- Add a test that fails without your change. For generated output, that is
-  usually an object in `testdata/clusters/clickops.yaml` and the golden diff;
-  review that diff like code.
-- Describe what users will notice under "Unreleased" in
+If you changed the generated output, update the golden files and review the diff:
+
+```sh
+make golden
+```
+
+If you changed a command, a flag or the configuration, update the reference docs:
+
+```sh
+make docs
+```
+
+See [docs/development.md](docs/development.md) for the code layout, end-to-end
+tests and releases, and [docs/DESIGN.md](docs/DESIGN.md) for the design.
+
+## Pull requests
+
+* For larger changes, please open an issue first so we can discuss the approach.
+* Add a test. For generated output, this is usually a new object in
+  `testdata/clusters/clickops.yaml`.
+* If the change affects users, add it to the "Unreleased" section of
   [CHANGELOG.md](CHANGELOG.md).
-- CodeRabbit comments on pull requests automatically. It can be wrong: answer
-  what doesn't apply. A person decides.
+* CodeRabbit reviews pull requests automatically. It is sometimes wrong, so feel
+  free to disagree with it. A maintainer makes the final call.
 
-[docs/development.md](docs/development.md) has the layout, the end-to-end tests
-and the release process; [docs/DESIGN.md](docs/DESIGN.md) says why things are the
-way they are. To support another tool, [write a provider](docs/writing-providers.md):
-it lives in its own repository.
+Support for other tools lives in separate repositories. See
+[Writing a provider](docs/writing-providers.md).
 
-Contributions are licensed under [Apache 2.0](LICENSE), like the rest.
+## License
+
+By contributing, you agree that your contributions are licensed under the
+[Apache License 2.0](LICENSE).

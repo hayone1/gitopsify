@@ -19,7 +19,7 @@ func newStatus(o *options) *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show whether Argo CD or Flux has synced every app of an environment",
+		Short: "Show the sync status of an environment's apps",
 		Long: `Reads the Argo CD Applications, or the Flux Kustomizations and HelmReleases, that
 gitopsify generated for an environment and reports their sync and health. Objects
 the generated repository declares but the cluster doesn't have yet are reported as

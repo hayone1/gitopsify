@@ -1,8 +1,7 @@
-# How gitopsify works
+# Concepts
 
-gitopsify reads every object in a cluster, decides which ones belong in Git and
-in what form, and writes them out for a GitOps tool. This page explains those
-decisions, so the output doesn't surprise you.
+This page explains how gitopsify decides which objects of a cluster to export, and
+how it writes them.
 
 ```text
 read ─► Helm releases ─► what to migrate ─► what it needs ─► clean ─► check portability
@@ -17,12 +16,13 @@ every kind, in parallel, with paging. Kinds that are never configuration
 CRD whose conversion webhook is down, that kind is skipped with a warning
 instead of failing the whole run; transient errors are retried.
 
-It only reads. Without cluster access, `--from-file` reads `kubectl get -A -o
-yaml` output instead.
+gitopsify never writes to the source cluster. If you do not have access to it, you
+can pass the output of `kubectl get -A -o yaml` with `--from-file`.
 
 ## Cleaning
 
-What `kubectl get -o yaml` prints isn't what anyone wrote. gitopsify removes:
+The output of `kubectl get -o yaml` contains many fields that nobody wrote and that
+should not be in Git. gitopsify removes:
 
 - runtime metadata: `uid`, `resourceVersion`, `managedFields`, `status`,
   `creationTimestamp`, `last-applied-configuration`, revision annotations;
@@ -38,12 +38,13 @@ auto`). When everything that wrote the object used server-side apply, its
 those. Otherwise a curated table of Kubernetes defaults is removed. You can
 force either with `--clean managed-fields` or `--clean heuristic`.
 
-## What is left out, and why
+## Excluded objects
 
-Plenty of objects in a cluster shouldn't be in Git. Each built-in rule has a
-name, a reason in the report, and can be switched off with `--disable-rule`:
+Some objects in a cluster should not be in Git. gitopsify has built-in rules to
+exclude them. The report shows which rule excluded an object, and you can turn a rule
+off with `--disable-rule`:
 
-| Rule | Leaves out |
+| Rule | Excludes |
 |---|---|
 | `system-namespaces` | `kube-system` and the namespaces of distributions and cloud platforms (GKE, AKS, OpenShift, Rancher, CNIs) |
 | `gitops-namespaces` | The source cluster's own Argo CD and Flux |
@@ -61,7 +62,7 @@ name, a reason in the report, and can be switched off with `--disable-rule`:
 `gitopsify rules` lists all of them. `scope.rules` adds your own include and
 exclude rules, which take precedence.
 
-## Taking what an app needs
+## Dependencies
 
 Select one app (`-r deployment/shop/web`), a label (`-l team=shop`) or
 namespaces (`-n shop`), and gitopsify follows references: the ConfigMaps,
@@ -72,7 +73,7 @@ Namespace, and the CRDs of custom resources. `--no-deps` turns this off.
 
 ## Portability checks
 
-Some objects work in the source cluster only. gitopsify warns about workloads
+Some objects only work in the source cluster. gitopsify warns about workloads
 pinned to node names, `hostPath` and local volumes, images from a registry only
 the source can reach, statically provisioned PVs, fixed load-balancer IPs and
 cloud workload identities (IRSA, GKE and Azure Workload Identity). Each warning
@@ -95,8 +96,9 @@ one Flux Kustomization:
 
 ## Order
 
-A GitOps tool applying everything at once fails: custom resources before their
-CRDs, webhooks that aren't running yet. Every app gets a phase and a wave:
+If a GitOps tool applies everything at once, some objects fail, for example custom
+resources whose CRD does not exist yet. To avoid this, each app is assigned a phase
+and a wave:
 
 | Phase | Wave | Apps |
 |---|---|---|
@@ -181,12 +183,12 @@ environment drops a left-out object with a delete patch; other environments
 keep it. Objects a Helm chart renders can't be left out one by one: the report
 lists them. `check` and `diff` apply the same rule.
 
-## Maturity levels
+## Adoption levels
 
-You can stop at any level:
+You do not have to use all of gitopsify. Common stopping points are:
 
-1. **Inventory**: `scan`, to know what isn't in Git yet.
-2. **Manifests**: `generate --tool none`, clean files for any tool.
+1. **Inventory**: `scan`, to list what is not in Git yet.
+2. **Manifests**: `generate --tool none`, to get manifests for any tool.
 3. **GitOps configuration**: `generate --tool argocd|flux`.
 4. **Bootstrapped**: `bootstrap` or `migrate`, the tool installed and syncing.
 5. **Takeover**: `--adopt` for the cluster you exported from ([takeover](takeover.md)).

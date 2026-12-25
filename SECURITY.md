@@ -1,45 +1,49 @@
 # Security policy
 
-gitopsify reads clusters, including their Secrets, and writes repositories that
-get deployed. Please report anything that could expose or change what it
-shouldn't.
+## Supported versions
+
+Security fixes are released for the latest version only. Older releases do not get
+backports before 1.0.
 
 ## Reporting a vulnerability
 
-Use [private vulnerability reporting](https://github.com/hayone1/gitopsify/security/advisories/new)
-on GitHub. Please don't open a public issue, and leave real credentials,
-Secrets and cluster dumps out of the report: a made-up example that shows the
-problem is enough.
+Please do not open a public issue. Report vulnerabilities through
+[GitHub private vulnerability reporting](https://github.com/hayone1/gitopsify/security/advisories/new)
+and include:
 
-Say which version (`gitopsify version`), what you ran or sent, what happened,
-and what someone could do with it. You should hear back within a week. Once a
-fix is released, the advisory is published and credits you, unless you'd rather
-not be named.
+* the output of `gitopsify version`
+* the steps to reproduce the issue
+* the impact
 
-## Supported versions
+Do not include real credentials, Secrets or cluster dumps.
 
-Fixes go into the latest release. There are no backports before 1.0.
+We aim to reply within a week. After a fix is released we publish an advisory and
+credit you, unless you prefer to stay anonymous.
 
-## What counts
+## Scope
 
-For example:
+Examples of issues we treat as vulnerabilities:
 
-- Secret values from a cluster written in clear where the documentation says
-  they aren't: the repository outside `.secrets/`, reports, logs, the server's
-  database, telemetry;
-- a cluster, repository, chart or provider answer that makes gitopsify write
-  outside its output directory or run commands;
-- on the team server: getting around sign-in, roles, repository allowlists or
-  impersonation, or reading another team's runs;
-- an installer or `provider install` accepting a file that doesn't match its
-  checksum.
+* Secret values written in plain text where the docs say they are not, for example
+  in the generated repository (outside `.secrets/`), reports, logs, telemetry or
+  the server's database
+* A cluster, repository, chart or provider that makes gitopsify write outside the
+  output directory or run commands
+* Bypassing sign-in, roles, repository allowlists or impersonation on the server,
+  or reading another team's runs
+* The install scripts or `provider install` accepting a file with the wrong checksum
 
-Documented limits don't, on their own: providers run with the permissions of
-whoever runs gitopsify, and Helm values are redacted by name and shape
-([web UI: known limits](docs/web-ui.md#known-limits),
-[design: known limitations](docs/DESIGN.md#13-known-limitations)). A way to make
-one of them worse than described does count.
+The following are known limitations and are not vulnerabilities by themselves:
 
-How the parts are protected: [Secrets](docs/secrets.md) for the CLI,
-[Security](docs/web-ui.md#security) for the server, and
-[checking where a download came from](docs/install.md#checking-where-a-download-came-from).
+* Providers run with the permissions of the user who runs gitopsify
+* Helm values are redacted based on their name and format
+
+See the known limitations of the [web UI](docs/web-ui.md#known-limits) and the
+[CLI](docs/DESIGN.md#13-known-limitations). If you find a way to make one of them
+worse than described, please report it.
+
+## More information
+
+* [Secrets](docs/secrets.md)
+* [Web UI security](docs/web-ui.md#security)
+* [Verifying a download](docs/install.md#verifying-a-download)

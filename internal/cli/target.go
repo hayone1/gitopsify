@@ -45,7 +45,7 @@ func newCheck(o *options) *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Preflight the target cluster: APIs, classes, existing owners, Helm records",
+		Short: "Check that the target cluster is ready",
 		Long: `Checks an environment's cluster against what would be deployed to it:
   - every kind and API version is served (or its CRD is migrated)
   - referenced StorageClasses and IngressClasses exist
@@ -123,7 +123,7 @@ func newDiff(o *options) *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
 		Use:   "diff",
-		Short: "Show what the first sync would change in the target cluster",
+		Short: "Show what the first sync will change in the target cluster",
 		Long: `Server-side dry-runs every generated object against an environment's cluster
 (as a new field manager, like Argo CD and Flux) and compares the result with the
 live object. Use it before a takeover: a clean diff means the first sync is a
@@ -232,7 +232,7 @@ func newAdopt(o *options) *cobra.Command {
 	var dryRun, yes bool
 	cmd := &cobra.Command{
 		Use:   "adopt",
-		Short: "Prepare the target for takeover: back up and remove stale Helm release records",
+		Short: "Back up and remove old Helm release records before a takeover",
 		Long: `When Argo CD (which renders charts itself) or plain manifests take over objects
 installed with Helm, the release records left in the cluster go stale and a
 later "helm upgrade" would fight the GitOps tool. adopt backs them up and, with
@@ -403,7 +403,7 @@ func newBootstrap(o *options) *cobra.Command {
 	var b bootstrapFlags
 	cmd := &cobra.Command{
 		Use:   "bootstrap",
-		Short: "Install Argo CD or Flux in the target and point it at the generated repository",
+		Short: "Install Argo CD or Flux and connect it to the generated repository",
 		Long: `Installs the pinned Argo CD or Flux release in an environment's cluster, applies
 the settings the generated apps rely on, registers the repository credentials and
 applies the root object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
