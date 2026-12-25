@@ -29,6 +29,12 @@ reads the live cluster and writes that repository for you:
 
 ## Status
 
+> This page describes v0.3.0, which isn't final yet. The commands below install
+> the latest final release, v0.2.0, without the web UI, `login`, `run` and
+> scheduled sync. To try those, install a v0.3.0 release candidate from the
+> [releases](https://github.com/hayone1/gitopsify/releases) by its version
+> ([how](docs/install.md)); for the chart, add `--version` to `helm install`.
+
 gitopsify is young: read what it writes (`MIGRATION_REPORT.md`, the diff)
 before you push it, and try a test cluster first.
 

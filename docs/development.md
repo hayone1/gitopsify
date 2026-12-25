@@ -80,7 +80,9 @@ draft, and each push to it, with the settings and per-directory guidance in
 `.coderabbit.yaml`. Its comments are advice, not a required check: fix what is
 right and say why where it isn't. In a comment, `@coderabbitai review` asks for
 another review and `@coderabbitai pause` stops them. Generated files (golden
-trees, schemas, lock files) are left out.
+trees, schemas, lock files) are left out. The free plan skips pull requests
+with more than 100 files after that: split them, or have a fresh-context
+reviewer read them.
 
 The weekly CI run (or `gh workflow run ci.yml --ref <branch>`) adds what takes
 longer: `make e2e` on the newest Kubernetes, reading, generating and applying
@@ -92,7 +94,9 @@ on the older versions README.md names, and the web UI from the image and chart.
 2. Describe the version in `CHANGELOG.md`: its section becomes the release
    notes. A pre-release (`v0.3.0-rc.1`) uses the section of `0.3.0`.
 3. `scripts/set-version.sh v0.3.0` (the Claude Code plugin, the Gemini CLI
-   extension and the chart), then a pull request, merged.
+   extension, the chart and the installation docs), then a pull request,
+   merged. With a final release, remove the release candidate note from
+   README.md.
 4. `git tag v0.3.0 && git push origin v0.3.0` on `main`.
 
 The release workflow runs GoReleaser: archives for Linux, macOS and Windows on

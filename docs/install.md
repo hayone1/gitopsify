@@ -17,7 +17,7 @@ write there, otherwise in `~/.local/bin` (it tells you if that isn't on your
 Options, as environment variables or arguments:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.3.0 sh
+curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.3.0-rc.1 sh
 curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | sh -s -- --dir ~/bin
 ```
 
@@ -50,10 +50,10 @@ completions included:
 
 ```sh
 # Debian, Ubuntu
-curl -fsSLO https://github.com/hayone1/gitopsify/releases/download/v0.3.0/gitopsify_0.3.0_linux_amd64.deb
-sudo dpkg -i gitopsify_0.3.0_linux_amd64.deb
+curl -fsSLO https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.1/gitopsify_0.3.0-rc.1_linux_amd64.deb
+sudo dpkg -i gitopsify_0.3.0-rc.1_linux_amd64.deb
 # Fedora, RHEL
-sudo rpm -i https://github.com/hayone1/gitopsify/releases/download/v0.3.0/gitopsify_0.3.0_linux_amd64.rpm
+sudo rpm -i https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.1/gitopsify_0.3.0-rc.1_linux_amd64.rpm
 ```
 
 Homebrew, Scoop and winget packages are planned.
@@ -65,9 +65,9 @@ signed record of the workflow and commit that built them. With the
 [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify gitopsify_0.3.0_linux_amd64.tar.gz --repo hayone1/gitopsify
-gh attestation verify oci://ghcr.io/hayone1/gitopsify:0.3.0 --repo hayone1/gitopsify
-gh attestation verify oci://ghcr.io/hayone1/charts/gitopsify:0.3.0 --repo hayone1/gitopsify
+gh attestation verify gitopsify_0.3.0-rc.1_linux_amd64.tar.gz --repo hayone1/gitopsify
+gh attestation verify oci://ghcr.io/hayone1/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
+gh attestation verify oci://ghcr.io/hayone1/charts/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
 ```
 
 Each archive and package also has an SBOM (`<file>.sbom.json`, SPDX).

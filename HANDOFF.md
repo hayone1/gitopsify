@@ -1,35 +1,69 @@
 # Handoff: gitopsify
 
-State as of 2026-12-25 (status check only; code last changed 2026-11-09). Repo: https://github.com/hayone1/gitopsify (public
-since 2026-11-07; history scanned for credentials first: clean). Latest
-release: v0.2.0 (2026-11-08, not announced: the user announces once the
-registry and web UI are done). The provider system (PR #1) is merged into `main`; the SDK is
-tagged `sdk/v0.1.0` (on the merge commit), `go.mod` requires it and the
-committed `go.work` points development and CI at `sdk/` (see
-docs/development.md, "The SDK module"). Sibling repositories, both public:
-`../gitopsify-provider-grafana` (github.com/hayone1/gitopsify-provider-grafana)
-holds the first provider; `../gitopsify-provider-template`
-(github.com/hayone1/gitopsify-provider-template, marked as a GitHub template)
-is the starting point for new providers. Both require sdk v0.1.0.
-Longer-term list: [TODO.md](TODO.md).
+State as of 2026-12-25. Repo: https://github.com/hayone1/gitopsify (public since
+2026-11-07). Latest release v0.2.0 (2026-11-08), not announced: the user decides
+when. On 2026-12-25 the user accepted the plan to announce without waiting for
+the registry website, as a public alpha: the CLI is called beta; the web UI,
+server, scheduled sync and exports alpha (README "Status").
 
-**Branch `webui`** (pushed, draft PR #2, not merged; written 2026-11-08
-while the user was away, as asked: "fully implement and make production
-ready the webui with cluster, multi-user mode even oidc etc"): the web UI
-and team server. See the section below; the user reviews it before merging
-(squash-merge keeps the GitGuardian false positives below out of main).
+**Next, in order** (the code is done and tested, nothing of it is released):
+1. Merge PR #2 (branch `webui`): squash, all checks green. It holds everything
+   since v0.2.0: web UI, team server, remote CLI, scheduled sync, merge rules,
+   revocable sessions, release signing, project docs. The versions in the
+   plugin, chart and docs are already v0.3.0-rc.1.
+2. Tag the SDK on `main` (`sdk/` changed since v0.1.0, and the release workflow
+   refuses that): `git tag -a sdk/v0.1.1 -m "SDK v0.1.1" && git push origin
+   sdk/v0.1.1`. Then a pull request that requires it (docs/development.md, "The
+   SDK module"). It is also CodeRabbit's first real review.
+3. `git tag v0.3.0-rc.1 && git push origin v0.3.0-rc.1` on `main`. Then check
+   what a dry run can't: the release has its notes, `gh attestation verify`
+   works for an archive, the image and the chart, and the ghcr.io package
+   `charts/gitopsify` is public (new packages start private).
+4. Try the rc as a stranger on a clean machine (installer, README, chart).
 
-**Before merging `webui`** (checked 2026-12-25): `main` is 3 commits ahead
-(#3-#5: Go 1.27.4+, x/net v0.65.0, Alpine 3.25, actions) and conflicts in
-docker.yml, release.yml, Dockerfile, go.mod and go.sum. PR #2's CI and image
-jobs passed on 7ed3590 (2026-11-09); its e2e job is skipped on pull requests,
-and CI never runs test/e2e/webui. No e2e run is recorded here for 7ed3590
-(remote CLI, scheduled sync, merge rules, target-aware generation).
+The SDK is tagged `sdk/v0.1.0`; the committed `go.work` points development and
+CI at `sdk/`. Sibling repositories, both public: `../gitopsify-provider-grafana`
+(the first provider) and `../gitopsify-provider-template` (a GitHub template);
+both require sdk v0.1.0. Longer-term list: [TODO.md](TODO.md).
 
-## Web UI (branch `webui`)
+**How changes land now:** pull requests to `main`, squash-merged, with the
+checks `test`, `webui` and `image`; CodeRabbit comments on those under 100 files
+(`.coderabbit.yaml`; free plan). Releasing: docs/development.md.
+
+**Then, before the final v0.3.0:**
+1. Let a few people run the rc on real clusters (issue form "I tried it on a
+   real cluster"); fix what they find.
+2. Homebrew: create `hayone1/homebrew-tap`, a deploy key with write access and
+   the secret `HOMEBREW_TAP_KEY` (docs/development.md, "Releasing"). Optional:
+   without them the release leaves the tap alone.
+3. `scripts/set-version.sh v0.3.0`, a date in CHANGELOG.md, remove the release
+   candidate note from README.md; pull request; tag.
+4. Add the chart to artifacthub.io (charts/gitopsify/artifacthub-repo.yml).
+
+## Verified for v0.3.0-rc.1 (2026-12-25)
+On commit 824ecf0 (later commits on the branch only touch docs, versions and
+scripts/set-version.sh):
+- CI, every job: lint, staticcheck, govulncheck, tests; the kind suite on
+  Kubernetes 1.37 (Argo CD, Flux, SOPS, takeover); reading, generating and
+  applying on 1.34, 1.35 and 1.36; the web UI from the binary and from the image
+  and chart (two replicas on PostgreSQL).
+- `make live` PASS (three k3s servers, private GitHub repository): remote
+  access, Argo CD with Sealed Secrets, Flux, takeover without restarts.
+- Tests with PostgreSQL and the race detector; a GoReleaser snapshot (14
+  archives and packages with SBOMs, the Homebrew cask renders).
+- Fresh-context review of the session, telemetry and release changes: no way
+  around sign-in; its 8 findings are fixed.
+- Not tested: attestations, publishing the chart and the image from this
+  workflow, the Homebrew push (they only run on a tag).
+
+## Web UI
 `gitopsify ui` (one person, localhost, single-use link) and `gitopsify
 server` (teams; the Helm chart `charts/gitopsify`). Guide docs/web-ui.md,
 design docs/DESIGN-webui.md (W1-W11).
+- Sessions (sessions.go): sealed cookies and `gts_` tokens work while their
+  record is in the store (`sessions.json` or `gitopsify_sessions`); IDs start
+  with the key's ID, so sessions of a rotated key aren't listed. A store error
+  answers 503, never 401 or access.
 - `internal/server`: api.go (routes), auth.go (OIDC PKCE/state/nonce, AES-GCM
   cookies, CSRF header, API tokens, local token), rbac.go (viewer/operator/
   admin per cluster and tool), runs.go (background runs, SSE with event IDs,
@@ -319,6 +353,14 @@ scripts/set-version.sh vX.Y.Z && git commit -am ... && git tag vX.Y.Z && git pus
   delimiters (`PYEOF`, `GOEOF`).
 
 ## Gotchas
+- otelhttp 0.73 records `url.query` on spans (sign-in codes): pkg
+  internal/telemetry hides it (`withoutQuery`); TestExport guards it.
+- GoReleaser: `changelog.disable` also drops `--release-notes`.
+- The chart's cluster is `in-cluster`, run.sh's `kind`: ui.spec.ts reads
+  `CLUSTER`.
+- `make live` runs from here, so a dropped connection fails it. Its cleanup
+  retries for 10 minutes and then says which servers are left (three were on
+  2026-12-25, before that change).
 - Golden `.gitignore`s ignore `.secrets/` and `*.secrets.auto.tfvars`; `make golden`
   force-adds them (`git add -A` doesn't: that broke CI on PR #1).
 - Pinned defaults: Argo CD v3.5.6, Flux v2.9.6 (`pkg/config/defaults.go`).
@@ -552,7 +594,6 @@ scripts/set-version.sh vX.Y.Z && git commit -am ... && git tag vX.Y.Z && git pus
 - UI build-time npm advisories (esbuild's Windows dev server, glob,
   minimatch, deepmerge in nitropack): pinned by Nuxt's build tools, not in
   the embedded UI; revisit when Nuxt updates them.
-- Sessions can't be revoked one by one (rotate sessionKey).
 - Helm values are redacted by key name only (documented); release values
   under other names reach the output.
 - Run logs are inserted a line at a time; maxQueuedPerUser can be passed by
@@ -569,8 +610,7 @@ scripts/set-version.sh vX.Y.Z && git commit -am ... && git tag vX.Y.Z && git pus
 - `session: {secret: <random hex>}` looks like a Secret name and stays;
   a Secret named in `runners.secret`-style keys may be redacted. The run
   warns about every redaction, so mistakes show.
-- CLI sessions (`gts_`) last sessionTTL and can't be revoked one by one,
-  like cookies; the sign-in code can be exchanged more than once within its
+- The CLI sign-in code can be exchanged more than once within its
   5 minutes (it is useless without the CLI's PKCE verifier).
 - Merge state: a write that fails halfway (disk error) leaves the old
   checksums, so the files it did write look hand-edited next run; checkouts
@@ -597,8 +637,7 @@ scripts/set-version.sh vX.Y.Z && git commit -am ... && git tag vX.Y.Z && git pus
    v0.2.0 (installers verified on Linux/macOS/Windows by the workflow,
    Docker image published, `go install ...@v0.2.0` verified).
 3. TODO.md: registry website (design proposal docs/DESIGN-registry.md waits
-   for the user's answers: domain, stack). The web UI is built on branch
-   `webui` (draft PR #2) for the user to review.
+   for the user's answers: domain, stack).
 4. Continuous use: three-way merge of re-exports with hand edits (the base
    is in export.json's file hashes), then a `gitopsify sync` loop or a
    controller reconciling `Export` resources (DESIGN-providers §11).
@@ -607,7 +646,7 @@ scripts/set-version.sh vX.Y.Z && git commit -am ... && git tag vX.Y.Z && git pus
 6. Signature verification of provider releases (artifact attestations).
 
 ## Open / next
-- Package managers: create homebrew-tap / scoop-bucket repos + a
-  TAP_GITHUB_TOKEN secret, then uncomment the blocks in `.goreleaser.yaml`.
+- Package managers: Homebrew above; Scoop and winget need repositories and a
+  TAP_GITHUB_TOKEN secret, then uncomment their blocks in `.goreleaser.yaml`.
 - Optional: CI workflow for `make live` (needs an HCLOUD token secret).
 - Out of scope by design: PV data / image copying, Argo↔Flux conversion.
