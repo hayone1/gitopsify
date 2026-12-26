@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -498,24 +499,27 @@ func accessNote(file string, cfg *config.Config, env string, withSource bool) st
 	switch {
 	case !sameAccess(target(cfg), target(saved), envTargetToken),
 		withSource && !sameAccess(cfg.Source.Access, saved.Source.Access, envSourceToken):
-		return "Some connection settings of this run are not in " + file + ". Pass them to these commands as flags, for example --kubeconfig or --target-kubeconfig."
+		examples := "--target-context or --target-kubeconfig"
+		if withSource {
+			examples = "--kubeconfig or --target-kubeconfig"
+		}
+		return "Some connection settings of this run are not in " + file + ". Pass them again as flags, for example " + examples + "."
 	}
 	return ""
 }
 
-// sameAccess compares access settings, without the contexts and tokens that
-// come from the environment.
-func sameAccess(a, b config.Access, tokenEnv string) bool {
-	for _, x := range []*config.Access{&a, &b} {
-		x.Context = ""
-		if x.Token == os.Getenv(tokenEnv) {
-			x.Token = ""
-		}
+// sameAccess reports whether a later command that reads saved connects like
+// this run did. It finds a token from the environment again.
+func sameAccess(run, saved config.Access, tokenEnv string) bool {
+	if run.Token != "" && run.Token == os.Getenv(tokenEnv) {
+		run.Token, saved.TokenFile = "", "" // as applyTo does
+	}
+	for _, x := range []*config.Access{&run, &saved} {
 		if len(x.ImpersonateGroups) == 0 {
 			x.ImpersonateGroups = nil
 		}
 	}
-	return reflect.DeepEqual(a, b)
+	return reflect.DeepEqual(run, saved)
 }
 
 // fromFileArg repeats --from-file for commands that read the source again.
@@ -570,7 +574,10 @@ func nextSteps(u *ui.UI, o *options, cfg *config.Config, pushed bool) {
 		steps = append(steps,
 			fmt.Sprintf("gitopsify check%s --env %s%s && gitopsify diff%s --env %s%s", c, env, from, c, env, from),
 			fmt.Sprintf("gitopsify bootstrap%s --env %s", c, env))
-		note = accessNote(file, cfg, env, from == "")
+		note = accessNote(file, cfg, env, len(o.fromFiles) == 0)
+		if slices.Contains(o.fromFiles, "-") {
+			note = strings.TrimSpace("The objects came from standard input. Save them to a file and pass it to check and diff with --from-file. " + note)
+		}
 	}
 	for i, s := range steps {
 		u.Printf("  %d. %s\n", i+1, s)

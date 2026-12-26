@@ -12,7 +12,7 @@ CLI, scheduled sync, merge rules, revocable sessions, signed releases.
 
 **v0.3.0-rc.2 is prepared** (2026-12-26, PR #13) with the fixes since rc.1: the
 sign-in rate limit, outages on the sign-in page, the Docker command, sessions and
-the audit log no longer block requests on a slow volume, the next steps `generate`
+the audit log no longer block requests that only read when the volume is slow, the next steps `generate`
 prints, and rewritten docs. To release it:
 `git tag v0.3.0-rc.2 && git push origin v0.3.0-rc.2` on `main`. Then check the
 release workflow and that `latest` is still v0.2.0.

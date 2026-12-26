@@ -156,6 +156,21 @@ func TestGenerateAndRegenerate(t *testing.T) {
 			t.Errorf("%v: exit %d: %s%s", args, code, out, errOut)
 		}
 	}
+	t.Setenv("T", "secret")
+	for _, c := range []struct {
+		run, saved config.Access
+		same       bool
+	}{
+		{config.Access{Context: "uat"}, config.Access{Context: "uat"}, true},
+		{config.Access{Context: "other"}, config.Access{Context: "uat"}, false},
+		{config.Access{Token: "secret"}, config.Access{TokenFile: "token"}, true},
+		{config.Access{Token: "flag"}, config.Access{}, false},
+		{config.Access{}, config.Access{ImpersonateGroups: []string{}}, true},
+	} {
+		if got := sameAccess(c.run, c.saved, "T"); got != c.same {
+			t.Errorf("sameAccess(%+v, %+v) = %v", c.run, c.saved, got)
+		}
+	}
 	// Another directory not made by gitopsify is refused without --force.
 	if err := os.MkdirAll("other", 0o755); err != nil {
 		t.Fatal(err)
