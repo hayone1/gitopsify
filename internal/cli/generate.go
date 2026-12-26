@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -455,23 +457,80 @@ func publish(u *ui.UI, cfg *config.Config, g gitFlags) error {
 	return nil
 }
 
-// configArg returns the -c argument that later commands need to use the
-// configuration of this run. That is the run's configuration file, unless flags
-// changed it or there is none: then it is the copy in the output directory.
-// Access settings other than contexts are not in the copy.
-func (o *options) configArg(cfg *config.Config) string {
+// configFor returns the file with the configuration of this run for later
+// commands. That is the run's configuration file, unless flags changed it or
+// there is none: then it is the copy in the output directory.
+func (o *options) configFor(cfg *config.Config) string {
 	file := o.configFile
 	if file == "" {
 		file = DefaultConfigFile
 	}
 	written := filepath.Join(cfg.Output.Dir, DefaultConfigFile)
 	if !fileExists(written) || sameConfig(file, cfg) {
-		if o.configFile == "" {
-			return ""
-		}
-		return " -c " + shellArg(o.configFile)
+		return file
 	}
-	return " -c " + shellArg(written)
+	return written
+}
+
+// configArg returns the -c argument that makes later commands read file.
+func configArg(file string) string {
+	if file == DefaultConfigFile {
+		return ""
+	}
+	return " -c " + shellArg(file)
+}
+
+// accessNote asks for the connection settings of this run that file doesn't
+// have, or returns "". The copy in the output directory only has contexts, and
+// settings from flags are in no file. Without withSource, only the access to
+// the environment counts.
+func accessNote(file string, cfg *config.Config, env string, withSource bool) string {
+	saved, err := config.Load(file)
+	if err != nil {
+		saved = &config.Config{}
+	}
+	saved.Default()
+	target := func(c *config.Config) config.Access {
+		if e, err := c.Env(env); err == nil {
+			return e.Cluster.Access
+		}
+		return config.Access{}
+	}
+	switch {
+	case !sameAccess(target(cfg), target(saved), envTargetToken),
+		withSource && !sameAccess(cfg.Source.Access, saved.Source.Access, envSourceToken):
+		examples := "--target-context or --target-kubeconfig"
+		if withSource {
+			examples = "--kubeconfig or --target-kubeconfig"
+		}
+		return "Some connection settings of this run are not in " + file + ". Pass them again as flags, for example " + examples + "."
+	}
+	return ""
+}
+
+// sameAccess reports whether a later command that reads saved connects like
+// this run did. It finds a token from the environment again.
+func sameAccess(run, saved config.Access, tokenEnv string) bool {
+	if run.Token != "" && run.Token == os.Getenv(tokenEnv) {
+		run.Token, saved.TokenFile = "", "" // as applyTo does
+	}
+	for _, x := range []*config.Access{&run, &saved} {
+		if len(x.ImpersonateGroups) == 0 {
+			x.ImpersonateGroups = nil
+		}
+	}
+	return reflect.DeepEqual(run, saved)
+}
+
+// fromFileArg repeats --from-file for commands that read the source again.
+func (o *options) fromFileArg() string {
+	var b strings.Builder
+	for _, f := range o.fromFiles {
+		if f != "-" {
+			b.WriteString(" --from-file " + shellArg(f))
+		}
+	}
+	return b.String()
 }
 
 // shellArg quotes a path for the printed commands if it needs it.
@@ -501,21 +560,30 @@ func nextSteps(u *ui.UI, o *options, cfg *config.Config, pushed bool) {
 	env := cfg.Environments[0].Name
 	u.Heading("Next steps")
 	var steps []string
+	var note string
 	steps = append(steps, "Review "+filepath.Join(envDir(cfg, env), "MIGRATION_REPORT.md"))
 	switch cfg.Output.Tool {
 	case config.ToolNone:
 		steps = append(steps, "Apply in order: "+filepath.Join(envDir(cfg, env), "apply-"+env+".sh")+" --context <target>")
 	default:
-		c := o.configArg(cfg)
+		file := o.configFor(cfg)
+		c, from := configArg(file), o.fromFileArg()
 		if !pushed {
 			steps = append(steps, fmt.Sprintf("Push %s to %s (or rerun with --push)", cfg.Output.Dir, cfg.Output.Repo.URL))
 		}
 		steps = append(steps,
-			fmt.Sprintf("gitopsify check%s --env %s && gitopsify diff%s --env %s", c, env, c, env),
+			fmt.Sprintf("gitopsify check%s --env %s%s && gitopsify diff%s --env %s%s", c, env, from, c, env, from),
 			fmt.Sprintf("gitopsify bootstrap%s --env %s", c, env))
+		note = accessNote(file, cfg, env, len(o.fromFiles) == 0)
+		if slices.Contains(o.fromFiles, "-") {
+			note = strings.TrimSpace("The objects came from standard input. Save them to a file and pass it to check and diff with --from-file. " + note)
+		}
 	}
 	for i, s := range steps {
 		u.Printf("  %d. %s\n", i+1, s)
+	}
+	if note != "" {
+		u.Printf("  %s\n", note)
 	}
 }
 

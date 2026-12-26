@@ -29,14 +29,14 @@ methods install v0.2.0.
 ### Debian and Ubuntu
 
 ```sh
-curl -fsSLO https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.1/gitopsify_0.3.0-rc.1_linux_amd64.deb
-sudo dpkg -i gitopsify_0.3.0-rc.1_linux_amd64.deb
+curl -fsSLO https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.2/gitopsify_0.3.0-rc.2_linux_amd64.deb
+sudo dpkg -i gitopsify_0.3.0-rc.2_linux_amd64.deb
 ```
 
 ### Fedora and RHEL
 
 ```sh
-sudo rpm -i https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.1/gitopsify_0.3.0-rc.1_linux_amd64.rpm
+sudo rpm -i https://github.com/hayone1/gitopsify/releases/download/v0.3.0-rc.2/gitopsify_0.3.0-rc.2_linux_amd64.rpm
 ```
 
 `.apk` and Arch Linux packages are on the
@@ -74,7 +74,7 @@ You can configure it with environment variables or, on Linux and macOS, argument
 For example, to install a release candidate:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.3.0-rc.1 sh
+curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.3.0-rc.2 sh
 ```
 
 or to install to another directory:
@@ -136,9 +136,9 @@ have build attestations. You can verify them with the
 [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify gitopsify_0.3.0-rc.1_linux_amd64.tar.gz --repo hayone1/gitopsify
-gh attestation verify oci://docker.io/hayone/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
-gh attestation verify oci://ghcr.io/hayone1/charts/gitopsify:0.3.0-rc.1 --repo hayone1/gitopsify
+gh attestation verify gitopsify_0.3.0-rc.2_linux_amd64.tar.gz --repo hayone1/gitopsify
+gh attestation verify oci://docker.io/hayone/gitopsify:0.3.0-rc.2 --repo hayone1/gitopsify
+gh attestation verify oci://ghcr.io/hayone1/charts/gitopsify:0.3.0-rc.2 --repo hayone1/gitopsify
 ```
 
 Archives and packages also have an SBOM in SPDX format (`<file>.sbom.json`).
