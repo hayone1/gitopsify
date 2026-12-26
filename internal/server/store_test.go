@@ -900,11 +900,21 @@ func TestSessionsReadableWhileSaving(t *testing.T) {
 	if err := f.createSession(ctx, SessionInfo{ID: "a", Username: "ada", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	f.saveMu.Lock() // a save in progress
+	syncing, resume := make(chan struct{}), make(chan struct{})
+	f.syncFile = func(*os.File) error {
+		close(syncing)
+		<-resume
+		return nil
+	}
 	created := make(chan error, 1)
 	go func() {
 		created <- f.createSession(ctx, SessionInfo{ID: "b", Username: "ada", ExpiresAt: time.Now().Add(time.Hour)})
 	}()
+	select {
+	case <-syncing:
+	case err := <-created:
+		t.Fatalf("saved without syncing: %v", err)
+	}
 	read := make(chan error, 1)
 	go func() {
 		_, err := f.getSession(ctx, "a")
@@ -918,7 +928,7 @@ func TestSessionsReadableWhileSaving(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Error("getSession waits for the save")
 	}
-	f.saveMu.Unlock()
+	close(resume)
 	if err := <-created; err != nil {
 		t.Fatal(err)
 	}

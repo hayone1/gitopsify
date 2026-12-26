@@ -117,14 +117,18 @@ type fileStore struct {
 	runsDir, auditDir string
 
 	// wmu serializes writes of run.json (read, change, write).
-	wmu      sync.Mutex
-	mu       sync.Mutex
-	runs     map[string]Run
-	owners   map[string]string
-	cancels  map[string]bool
+	wmu     sync.Mutex
+	mu      sync.Mutex
+	runs    map[string]Run
+	owners  map[string]string
+	cancels map[string]bool
+	locks   keyLocks
+
+	// auditMu guards the audit file, so that writing it doesn't stop requests
+	// that read runs.
+	auditMu  sync.Mutex
 	auditDay string
 	audit    *os.File
-	locks    keyLocks
 
 	// saveMu serializes changes of the sessions. sessMu only guards the
 	// sessions field and is never held while writing, so that a slow volume
@@ -134,12 +138,13 @@ type fileStore struct {
 	sessMu       sync.RWMutex
 	sessions     map[string]SessionInfo
 	sessionsPath string
+	syncFile     func(*os.File) error // (*os.File).Sync, replaced in tests
 }
 
 func newFileStore(dataDir string) (*fileStore, error) {
 	f := &fileStore{runsDir: filepath.Join(dataDir, "runs"), auditDir: filepath.Join(dataDir, "audit"),
 		runs: map[string]Run{}, owners: map[string]string{}, cancels: map[string]bool{},
-		sessions: map[string]SessionInfo{}, sessionsPath: filepath.Join(dataDir, "sessions.json")}
+		sessions: map[string]SessionInfo{}, sessionsPath: filepath.Join(dataDir, "sessions.json"), syncFile: (*os.File).Sync}
 	for _, d := range []string{f.runsDir, f.auditDir} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
@@ -462,7 +467,7 @@ func (f *fileStore) saveSessions(next map[string]SessionInfo) error {
 	}
 	_, err = tmp.Write(b)
 	if err == nil {
-		err = tmp.Sync()
+		err = f.syncFile(tmp)
 	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
@@ -557,8 +562,8 @@ func (f *fileStore) appendAudit(_ context.Context, e AuditEvent) error {
 	if err != nil {
 		return err
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.auditMu.Lock()
+	defer f.auditMu.Unlock()
 	day := e.Time.UTC().Format("2006-01-02")
 	if f.audit == nil || f.auditDay != day {
 		if f.audit != nil {
@@ -612,8 +617,8 @@ func (f *fileStore) pruneAudit(_ context.Context, before time.Time) error {
 }
 
 func (f *fileStore) close() error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.auditMu.Lock()
+	defer f.auditMu.Unlock()
 	if f.audit != nil {
 		err := f.audit.Close()
 		f.audit = nil

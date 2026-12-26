@@ -36,7 +36,8 @@ releases can contain breaking changes. These are listed under "Changed".
 - `migrate --env` no longer changes the files of other environments.
 - The next steps that `generate` prints now include `-c <output>/gitopsify.yaml` when
   you used flags that are not in your `gitopsify.yaml`. Without it, the commands did
-  not use those options. It also says when connection flags have to be passed again.
+  not use those options. They also repeat `--from-file` and
+  say when connection flags have to be passed again.
 
 ### Security
 

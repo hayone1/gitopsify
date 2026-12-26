@@ -1,6 +1,6 @@
 # Handoff: gitopsify
 
-State as of 2026-12-25. Repo: https://github.com/hayone1/gitopsify (public since
+State as of 2026-12-26. Repo: https://github.com/hayone1/gitopsify (public since
 2026-11-07). Latest release v0.2.0 (2026-11-08), not announced: the user decides
 when. On 2026-12-25 the user accepted the plan to announce without waiting for
 the registry website, as a public alpha: the CLI is called beta; the web UI,
@@ -9,6 +9,13 @@ server, scheduled sync and exports alpha (README "Project status").
 **v0.3.0-rc.1 is out** (2026-12-25, commit 5321d75, a pre-release: `latest` is
 still v0.2.0). It holds everything since v0.2.0: web UI, team server, remote
 CLI, scheduled sync, merge rules, revocable sessions, signed releases.
+
+**v0.3.0-rc.2 is prepared** (2026-12-26, PR #13) with the fixes since rc.1: the
+sign-in rate limit, outages on the sign-in page, the Docker command, sessions and
+the audit log no longer block requests on a slow volume, the next steps `generate`
+prints, and rewritten docs. To release it:
+`git tag v0.3.0-rc.2 && git push origin v0.3.0-rc.2` on `main`. Then check the
+release workflow and that `latest` is still v0.2.0.
 
 The SDK is tagged `sdk/v0.1.1`; the committed `go.work` points development and
 CI at `sdk/`. Sibling repositories, both public: `../gitopsify-provider-grafana`
@@ -19,10 +26,11 @@ both require sdk v0.1.0. Longer-term list: [TODO.md](TODO.md).
 checks `test`, `webui` and `image`; CodeRabbit comments on those under 100 files
 (`.coderabbit.yaml`; free plan). Releasing: docs/development.md.
 
-**Before the final v0.3.0** (`main` already has fixes found while trying the rc:
-sign-in rate limit, outage on the sign-in page, the Docker command, and next steps
-that name the right `-c`; after a flags-only `generate`, `check`/`diff`/`bootstrap` need
-`-c <output>/gitopsify.yaml`, which has no kubeconfig paths or tokens on purpose):
+After a `generate` with flags only, `check`, `diff` and `bootstrap` need
+`-c <output>/gitopsify.yaml`. That file has no kubeconfig paths or tokens on purpose
+(`accessNote` in internal/cli/generate.go asks for them).
+
+**Before the final v0.3.0:**
 1. Let a few people run the rc on real clusters (issue form "Feedback"); fix what they find.
 2. Package managers (docs/development.md, "Package managers"): Homebrew
    (`hayone1/homebrew-tap`), Scoop (`hayone1/scoop-bucket`) and mise work and
@@ -57,8 +65,6 @@ help and the skills were rewritten this way on 2026-12-25.
 - Two fresh-context reviews before the tag found nothing that blocks it.
 - Not tested: the chart installed from GHCR with a real identity provider
   (chart.sh installs it from the source), the Homebrew push.
-- Known, minor: the file store syncs `sessions.json` while holding the lock
-  every signed-in request takes, so a hanging volume stalls them.
 
 ## Web UI
 `gitopsify ui` (one person, localhost, single-use link) and `gitopsify
