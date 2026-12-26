@@ -126,7 +126,12 @@ type fileStore struct {
 	audit    *os.File
 	locks    keyLocks
 
-	sessMu       sync.Mutex
+	// saveMu serializes changes of the sessions. sessMu only guards the
+	// sessions field and is never held while writing, so that a slow volume
+	// doesn't stop the requests that look up a session. A map in sessions
+	// is not changed any more: changes replace it.
+	saveMu       sync.Mutex
+	sessMu       sync.RWMutex
 	sessions     map[string]SessionInfo
 	sessionsPath string
 }
@@ -440,7 +445,7 @@ func (f *fileStore) loadSessions() error {
 }
 
 // saveSessions writes next to sessions.json and, once it is on disk, makes
-// it the sessions in use (callers hold sessMu).
+// it the sessions in use (callers hold saveMu).
 func (f *fileStore) saveSessions(next map[string]SessionInfo) error {
 	list := make([]SessionInfo, 0, len(next))
 	for _, s := range next {
@@ -475,14 +480,23 @@ func (f *fileStore) saveSessions(next map[string]SessionInfo) error {
 		_ = dir.Sync()
 		_ = dir.Close()
 	}
+	f.sessMu.Lock()
 	f.sessions = next
+	f.sessMu.Unlock()
 	return nil
 }
 
+// currentSessions returns the sessions in use, which callers must not change.
+func (f *fileStore) currentSessions() map[string]SessionInfo {
+	f.sessMu.RLock()
+	defer f.sessMu.RUnlock()
+	return f.sessions
+}
+
 func (f *fileStore) createSession(_ context.Context, s SessionInfo) error {
-	f.sessMu.Lock()
-	defer f.sessMu.Unlock()
-	next := maps.Clone(f.sessions)
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
+	next := maps.Clone(f.currentSessions())
 	next[s.ID] = s
 	return f.saveSessions(next)
 }
@@ -493,9 +507,7 @@ func (f *fileStore) hasSession(ctx context.Context, id string) (bool, error) {
 }
 
 func (f *fileStore) getSession(_ context.Context, id string) (*SessionInfo, error) {
-	f.sessMu.Lock()
-	defer f.sessMu.Unlock()
-	s, ok := f.sessions[id]
+	s, ok := f.currentSessions()[id]
 	if !ok || !s.ExpiresAt.After(time.Now()) {
 		return nil, errNotFound
 	}
@@ -503,10 +515,8 @@ func (f *fileStore) getSession(_ context.Context, id string) (*SessionInfo, erro
 }
 
 func (f *fileStore) listSessions(_ context.Context, username string) ([]SessionInfo, error) {
-	f.sessMu.Lock()
-	defer f.sessMu.Unlock()
 	var out []SessionInfo
-	for _, s := range f.sessions {
+	for _, s := range f.currentSessions() {
 		if (username == "" || s.Username == username) && s.ExpiresAt.After(time.Now()) {
 			out = append(out, s)
 		}
@@ -521,22 +531,22 @@ func (f *fileStore) listSessions(_ context.Context, username string) ([]SessionI
 }
 
 func (f *fileStore) deleteSession(_ context.Context, id string) error {
-	f.sessMu.Lock()
-	defer f.sessMu.Unlock()
-	if _, ok := f.sessions[id]; !ok {
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
+	if _, ok := f.currentSessions()[id]; !ok {
 		return errNotFound
 	}
-	next := maps.Clone(f.sessions)
+	next := maps.Clone(f.currentSessions())
 	delete(next, id)
 	return f.saveSessions(next)
 }
 
 func (f *fileStore) pruneSessions(context.Context) error {
-	f.sessMu.Lock()
-	defer f.sessMu.Unlock()
-	next := maps.Clone(f.sessions)
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
+	next := maps.Clone(f.currentSessions())
 	maps.DeleteFunc(next, func(_ string, s SessionInfo) bool { return !s.ExpiresAt.After(time.Now()) })
-	if len(next) == len(f.sessions) {
+	if len(next) == len(f.currentSessions()) {
 		return nil
 	}
 	return f.saveSessions(next)

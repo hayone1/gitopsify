@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -469,9 +470,21 @@ func (o *options) configArg(cfg *config.Config) string {
 		if o.configFile == "" {
 			return ""
 		}
-		return " -c " + shellArg(o.configFile)
+		return configFlag(o.configFile)
 	}
-	return " -c " + shellArg(written)
+	return configFlag(written)
+}
+
+func configFlag(file string) string { return " -c " + shellArg(file) }
+
+// unsavedAccess reports whether an access has settings that Config.Portable
+// leaves out and that later commands don't find in the environment.
+func unsavedAccess(a config.Access, tokenEnv string) bool {
+	a.Context = ""
+	if a.Token == os.Getenv(tokenEnv) {
+		a.Token = ""
+	}
+	return !reflect.DeepEqual(a, config.Access{})
 }
 
 // shellArg quotes a path for the printed commands if it needs it.
@@ -501,6 +514,7 @@ func nextSteps(u *ui.UI, o *options, cfg *config.Config, pushed bool) {
 	env := cfg.Environments[0].Name
 	u.Heading("Next steps")
 	var steps []string
+	var note string
 	steps = append(steps, "Review "+filepath.Join(envDir(cfg, env), "MIGRATION_REPORT.md"))
 	switch cfg.Output.Tool {
 	case config.ToolNone:
@@ -513,9 +527,17 @@ func nextSteps(u *ui.UI, o *options, cfg *config.Config, pushed bool) {
 		steps = append(steps,
 			fmt.Sprintf("gitopsify check%s --env %s && gitopsify diff%s --env %s", c, env, c, env),
 			fmt.Sprintf("gitopsify bootstrap%s --env %s", c, env))
+		// The copy in the output directory only has the contexts.
+		if c == configFlag(filepath.Join(cfg.Output.Dir, DefaultConfigFile)) &&
+			(unsavedAccess(cfg.Source.Access, envSourceToken) || unsavedAccess(cfg.Environments[0].Cluster.Access, envTargetToken)) {
+			note = "Add the connection flags of this run to these commands, for example --kubeconfig or --target-kubeconfig. They are not saved in the repository."
+		}
 	}
 	for i, s := range steps {
 		u.Printf("  %d. %s\n", i+1, s)
+	}
+	if note != "" {
+		u.Printf("  %s\n", note)
 	}
 }
 

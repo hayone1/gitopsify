@@ -140,6 +140,14 @@ func TestGenerateAndRegenerate(t *testing.T) {
 	if code, out, errOut := run(t, "generate", "--from-file", dump, "--tool", "argocd"); code != 0 || !strings.Contains(out+errOut, "bootstrap -c gitops/gitopsify.yaml --env uat") {
 		t.Errorf("next steps with ./gitopsify.yaml and --tool: exit %d: %s%s", code, out, errOut)
 	}
+	// Connection flags aren't saved, so the next steps ask for them again.
+	const hint = "connection flags"
+	if code, out, errOut := run(t, "generate", "--from-file", dump, "-c", "out/gitopsify.yaml", "-o", "out3"); code != 0 || strings.Contains(out+errOut, hint) {
+		t.Errorf("without connection flags: exit %d: %s%s", code, out, errOut)
+	}
+	if code, out, errOut := run(t, "generate", "--from-file", dump, "-c", "out/gitopsify.yaml", "-o", "out3", "--target-kubeconfig", "kc"); code != 0 || !strings.Contains(out+errOut, hint) {
+		t.Errorf("with --target-kubeconfig: exit %d: %s%s", code, out, errOut)
+	}
 	// Another directory not made by gitopsify is refused without --force.
 	if err := os.MkdirAll("other", 0o755); err != nil {
 		t.Fatal(err)

@@ -1,6 +1,6 @@
 {
   "name": "gitopsify",
-  "version": "0.3.0-rc.1",
+  "version": "0.3.0-rc.2",
   "description": "Generate GitOps repositories and Terraform from running clusters and tools with the gitopsify CLI.",
   "contextFileName": "GEMINI.md"
 }
