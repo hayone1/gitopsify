@@ -9,6 +9,7 @@
 #   artifacthub  chart repositories found on artifacthub.io (no cluster needed)
 #   plain     --tool none on a fresh cluster with the generated apply script
 #   argocd    generate --push to a local Git server, bootstrap --wait, status
+#   applicationset  the same with an ApplicationSet and progressive syncs
 #   flux      the same with Flux and Secrets sealed in-process
 #   sops      Flux with Secrets encrypted by sops and age
 #   takeover  Argo CD takes over the source cluster; no pod may restart except
@@ -228,6 +229,19 @@ if want argocd; then
   pass "Argo CD: every application synced and healthy"
 fi
 
+if want applicationset; then
+  log "Argo CD ApplicationSet"
+  new_dst
+  url=$(new_repo applicationset)
+  (cd "$work" && g generate --context "kind-$src" --tool argocd --pattern applicationset --env uat="kind-$dst" \
+    --repo-url "$url" --secrets local -o applicationset --push)
+  kubectl --context "kind-$dst" create namespace shop
+  kubectl --context "kind-$dst" apply -f "$work/applicationset/.secrets/shop/web-db.yaml"
+  (cd "$work" && g bootstrap -o applicationset --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
+  kubectl --context "kind-$dst" -n shop get widget blue >/dev/null || fail "custom resource missing"
+  pass "Argo CD ApplicationSet: every application synced in order"
+fi
+
 if want flux; then
   log "Flux with sealed-secrets"
   new_dst
@@ -296,8 +310,11 @@ if want takeover; then
   (cd "$work" && g bootstrap -o takeover --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   pods > "$work/pods-after.txt"
   restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | grep -v '^podinfo/' | grep -v '^shop/debug=' || true)
-  [[ -z "$restarted" ]] || diff "$work/pods-before.txt" "$work/pods-after.txt" || true
+  # A new pod is a rollout too, even if the old one is still there.
+  started=$(comm -13 "$work/pods-before.txt" "$work/pods-after.txt" | grep -v '^podinfo/' || true)
+  [[ -z "$restarted$started" ]] || diff "$work/pods-before.txt" "$work/pods-after.txt" || true
   [[ -z "$restarted" ]] || fail "pods restarted or deleted during the takeover: $restarted"
+  [[ -z "$started" ]] || fail "pods started during the takeover: $started"
   pass "takeover: no pod restarted except the drifted podinfo release"
 fi
 

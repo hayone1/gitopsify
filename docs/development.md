@@ -110,7 +110,7 @@ or ask a reviewer who has not worked on the change to read it.
 The weekly CI run adds the tests that take longer. You can also start it with
 `gh workflow run ci.yml --ref <branch>`. It covers:
 
-* `make e2e` on the newest Kubernetes version
+* `make e2e` on the two newest Kubernetes versions, with the stages in parallel
 * Reading, generating and applying on the older versions that README.md names
 * The web UI from the image and the chart
 

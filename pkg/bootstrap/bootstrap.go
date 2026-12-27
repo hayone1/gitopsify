@@ -21,6 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/yaml"
 
 	"github.com/hayone1/gitopsify/pkg/config"
 	"github.com/hayone1/gitopsify/pkg/helm"
@@ -89,6 +90,45 @@ func Run(ctx context.Context, o Options) error {
 	return fmt.Errorf("--tool %s has nothing to bootstrap; apply the manifests with apply-%s.sh", o.Config.Output.Tool, o.Env.Name)
 }
 
+// InstallVersion returns the version of Argo CD or Flux that Run installs: the
+// one the generated repository in dir pins. The configuration can have another
+// one, for example the default of a newer gitopsify. Flux manages its own
+// install from the repository, so a newer one would be downgraded, which its
+// CRDs don't allow.
+func InstallVersion(cfg *config.Config, env *config.Environment, dir string) string {
+	version, file, url := cfg.Output.ArgoCD.Version, filepath.Join(dir, "argocd", "bootstrap", "kustomization.yaml"), render.ArgoCDInstallURL
+	if cfg.Output.Tool == config.ToolFlux {
+		version, file, url = cfg.Output.Flux.Version, filepath.Join(dir, "clusters", env.Name, "flux-system", "kustomization.yaml"), render.FluxInstallURL
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return version
+	}
+	var k struct {
+		Resources []string `json:"resources"`
+	}
+	if yaml.Unmarshal(b, &k) != nil {
+		return version
+	}
+	before, after, _ := strings.Cut(url("VERSION"), "VERSION")
+	for _, r := range k.Resources {
+		v, isInstall := strings.CutPrefix(r, before)
+		v, isFile := strings.CutSuffix(v, after)
+		if isInstall && isFile && v != "" {
+			return v
+		}
+	}
+	return version
+}
+
+func (o *Options) version(configured string) string {
+	v := InstallVersion(o.Config, o.Env, o.Dir)
+	if v != configured {
+		o.log("the repository pins %s and the configuration has %s; run generate to update the repository", v, configured)
+	}
+	return v
+}
+
 // argoDeployments must be ready before the root application is applied. Without
 // Redis, whose image comes from another registry, the repo server can't
 // generate manifests: syncs then only fail with "context deadline exceeded".
@@ -97,8 +137,9 @@ var argoDeployments = []string{"argocd-redis", "argocd-server", "argocd-repo-ser
 func argoCD(ctx context.Context, o Options) error {
 	a := o.Config.Output.ArgoCD
 	c := o.Client
-	o.log("installing Argo CD %s in namespace %s", a.Version, a.Namespace)
-	objs, err := fetch(ctx, o.HTTPClient, render.ArgoCDInstallURL(a.Version))
+	version := o.version(a.Version)
+	o.log("installing Argo CD %s in namespace %s", version, a.Namespace)
+	objs, err := fetch(ctx, o, render.ArgoCDInstallURL(version))
 	if err != nil {
 		return err
 	}
@@ -235,8 +276,9 @@ func MergeKnownHosts(existing, extra string) string {
 func flux(ctx context.Context, o Options) error {
 	f := o.Config.Output.Flux
 	c := o.Client
-	o.log("installing Flux %s in namespace %s", f.Version, f.Namespace)
-	objs, err := fetch(ctx, o.HTTPClient, render.FluxInstallURL(f.Version))
+	version := o.version(f.Version)
+	o.log("installing Flux %s in namespace %s", version, f.Namespace)
+	objs, err := fetch(ctx, o, render.FluxInstallURL(version))
 	if err != nil {
 		return err
 	}
@@ -300,7 +342,10 @@ func flux(ctx context.Context, o Options) error {
 }
 
 // fetch downloads a multi-document manifest.
-func fetch(ctx context.Context, hc *http.Client, url string) ([]*unstructured.Unstructured, error) {
+func fetch(ctx context.Context, o Options, url string) ([]*unstructured.Unstructured, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	hc := o.HTTPClient
 	if hc == nil {
 		hc = &http.Client{Timeout: 2 * time.Minute}
 	}
@@ -313,9 +358,10 @@ func fetch(ctx context.Context, hc *http.Client, url string) ([]*unstructured.Un
 		if !retry || attempt == fetchAttempts {
 			return nil, err
 		}
+		o.log("%v; trying again in %s", err, delay)
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("%w: %w", ctx.Err(), err)
 		case <-time.After(delay):
 		}
 		delay *= 2
@@ -431,7 +477,7 @@ func waitReady(ctx context.Context, c *kube.Client, ns string, deployments, stat
 		}
 		for _, s := range statefulSets {
 			sts, err := c.Kubernetes.AppsV1().StatefulSets(ns).Get(ctx, s, metav1.GetOptions{})
-			if err != nil || sts.Status.ReadyReplicas < replicas(sts.Spec.Replicas) {
+			if err != nil || !statefulSetReady(sts) {
 				pending = append(pending, "statefulset/"+s)
 			}
 		}
@@ -492,8 +538,17 @@ func podProblems(ctx context.Context, c *kube.Client, ns string) string {
 	return strings.Join(out, " | ")
 }
 
+// deploymentReady reports whether a rollout is complete, as kubectl rollout
+// status does. While an update can't start its new pod, the old one is still
+// available.
 func deploymentReady(d *appsv1.Deployment) bool {
-	return d.Status.ObservedGeneration >= d.Generation && d.Status.UpdatedReplicas >= replicas(d.Spec.Replicas) && d.Status.AvailableReplicas >= replicas(d.Spec.Replicas)
+	n, s := replicas(d.Spec.Replicas), d.Status
+	return s.ObservedGeneration >= d.Generation && s.UpdatedReplicas >= n && s.Replicas <= s.UpdatedReplicas && s.AvailableReplicas >= n
+}
+
+func statefulSetReady(d *appsv1.StatefulSet) bool {
+	n, s := replicas(d.Spec.Replicas), d.Status
+	return s.ObservedGeneration >= d.Generation && s.UpdatedReplicas >= n && s.ReadyReplicas >= n
 }
 
 func replicas(r *int32) int32 {

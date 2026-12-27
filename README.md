@@ -48,7 +48,8 @@ generated files before you push them.
 > release candidate. For the Helm chart, pass `--version`.
 
 gitopsify is tested weekly on Kubernetes 1.34 to 1.38. The Argo CD (3.6) and Flux
-(2.10) tests run on 1.37 and 1.38. Older versions may work but are not tested.
+(2.10) tests run on 1.37 and 1.38. Older versions may work but are not tested. Argo CD
+and Flux have their own [supported Kubernetes versions](docs/gitops-tools.md#bootstrapping).
 
 ## Installation
 

@@ -2,8 +2,11 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +17,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/hayone1/gitopsify/pkg/config"
 	"github.com/hayone1/gitopsify/pkg/kube"
+	"github.com/hayone1/gitopsify/pkg/render"
 )
 
 func TestWaitReadyExplainsTimeouts(t *testing.T) {
@@ -77,11 +82,63 @@ func TestFetchRetriesTemporaryErrors(t *testing.T) {
 			requests++
 			_, _ = w.Write([]byte("apiVersion: v1\nkind: Namespace\nmetadata: {name: argocd}\n"))
 		}))
-		objs, err := fetch(context.Background(), nil, srv.URL)
+		objs, err := fetch(context.Background(), Options{}, srv.URL)
 		srv.Close()
 		if (err == nil) != c.ok || requests != c.requests || c.ok && len(objs) != 1 {
 			t.Errorf("%s: %d objects, %d requests, %v", c.name, len(objs), requests, err)
 		}
+	}
+}
+
+func TestFetchStopsWhenCancelled(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // connection refused, which is retried
+	ctx, cancel := context.WithCancel(context.Background())
+	retries := 0
+	_, err := fetch(ctx, Options{Log: func(string, ...any) { retries++; cancel() }}, srv.URL)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "refused") || retries != 1 {
+		t.Errorf("err = %v after %d retries", err, retries)
+	}
+}
+
+func TestInstallVersionIsTheRepositorys(t *testing.T) {
+	dir := t.TempDir()
+	env := &config.Environment{Name: "uat"}
+	for _, c := range []struct{ tool, file, url, want string }{
+		{config.ToolArgoCD, "argocd/bootstrap/kustomization.yaml", render.ArgoCDInstallURL("v3.5.6"), "v3.5.6"},
+		{config.ToolFlux, "clusters/uat/flux-system/kustomization.yaml", render.FluxInstallURL("v2.9.6"), "v2.9.6"},
+	} {
+		cfg := &config.Config{}
+		cfg.Output.Tool = c.tool
+		cfg.Output.ArgoCD.Version, cfg.Output.Flux.Version = "v9.0.0", "v9.0.0"
+		if v := InstallVersion(cfg, env, dir); v != "v9.0.0" {
+			t.Errorf("%s without a repository: %s", c.tool, v)
+		}
+		file := filepath.Join(dir, c.file)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("resources:\n  - namespace.yaml\n  - "+c.url+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if v := InstallVersion(cfg, env, dir); v != c.want {
+			t.Errorf("%s: %s, want %s", c.tool, v, c.want)
+		}
+	}
+}
+
+// During an update the old pod stays available until the new one is ready.
+func TestReadyWaitsForUpdates(t *testing.T) {
+	stuck := &appsv1.Deployment{Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 1, AvailableReplicas: 1}}
+	done := &appsv1.Deployment{Status: appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}}
+	if deploymentReady(stuck) || !deploymentReady(done) {
+		t.Error("deploymentReady")
+	}
+	old := &appsv1.StatefulSet{Status: appsv1.StatefulSetStatus{Replicas: 1, ReadyReplicas: 1}}
+	unseen := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Generation: 2}, Status: appsv1.StatefulSetStatus{ObservedGeneration: 1, ReadyReplicas: 1, UpdatedReplicas: 1}}
+	updated := &appsv1.StatefulSet{Status: appsv1.StatefulSetStatus{ReadyReplicas: 1, UpdatedReplicas: 1}}
+	if statefulSetReady(old) || statefulSetReady(unseen) || !statefulSetReady(updated) {
+		t.Error("statefulSetReady")
 	}
 }
 

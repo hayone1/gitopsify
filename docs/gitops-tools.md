@@ -92,8 +92,8 @@ If there is no `gitopsify.yaml` in the current directory, add
 
 `bootstrap` does the following:
 
-1. Installs the pinned version. To choose another version, pass
-   `--argocd-version` or `--flux-version` to `generate`.
+1. Installs the version that the generated repository pins. To choose another version,
+   pass `--argocd-version` or `--flux-version` to `generate`.
 2. Applies the settings that gitopsify needs, without taking over the fields of the
    upstream install.
 3. Stores the credentials for the repository.
@@ -104,6 +104,11 @@ It does not need access to the source cluster.
 
 `--known-hosts` is required for Flux over SSH. Argo CD already knows the host keys of
 GitHub, GitLab, Bitbucket and Azure DevOps. For any other host, pass `--known-hosts`.
+
+Each Argo CD and Flux release supports certain Kubernetes versions. Flux 2.10 supports
+Kubernetes 1.35 to 1.37, and Argo CD 3.6 is tested by its maintainers on 1.34 to 1.37. The
+gitopsify tests with both also pass on Kubernetes 1.38. On Kubernetes 1.34, use
+`--flux-version v2.9.6`.
 
 If you already run Argo CD or Flux, do not use `bootstrap`. Add the
 repository to your installation and apply `argocd/<env>/root.yaml`, or the
