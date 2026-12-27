@@ -51,5 +51,10 @@ helm --kube-context "$CTX" install inhouse "$tmp/inhouse" -n tools --create-name
 rm -rf "$tmp"
 
 k -n shop wait --for=condition=complete job/migrate-once --timeout=120s
-k -n shop rollout status deployment/cache --timeout=180s
+# Every rollout, so that no stage sees pods of an earlier one.
+for ns in shop payments podinfo tools; do
+  for d in $(k -n "$ns" get deployments -o name); do
+    k -n "$ns" rollout status "$d" --timeout=180s
+  done
+done
 echo "source cluster ready"

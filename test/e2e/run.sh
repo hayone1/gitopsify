@@ -284,13 +284,19 @@ if want takeover; then
   (cd "$work" && g diff -c takeover/gitopsify.yaml --format json) > "$work/takeover-diff.json"
   changed=$(jq -r '[.[] | select(.action == "update")] | map(.object) | join(",")' "$work/takeover-diff.json")
   [[ "$changed" == "Deployment.apps/podinfo/podinfo" ]] || fail "takeover diff changed: $changed"
-  pods() { kubectl --context "kind-$src" get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}={.metadata.uid}{"\n"}{end}' | grep -Ev '^(kube-system|local-path-storage|argocd)/|^shop/cleanup-' | sort; }
+  # Pods that are being deleted don't count: they belong to an earlier rollout.
+  pods() {
+    kubectl --context "kind-$src" get pods -A -o json |
+      jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.namespace)/\(.metadata.name)=\(.metadata.uid)"' |
+      grep -Ev '^(kube-system|local-path-storage|argocd)/|^shop/cleanup-' | sort
+  }
   pods > "$work/pods-before.txt"
   (cd "$work" && g adopt -c takeover/gitopsify.yaml --helm-records backup-delete --yes --backup-dir helm-backup)
   ls "$work/helm-backup"/*/sh.helm.release.v1.* >/dev/null || fail "no Helm record backups"
   (cd "$work" && g bootstrap -o takeover --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   pods > "$work/pods-after.txt"
   restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | grep -v '^podinfo/' | grep -v '^shop/debug=' || true)
+  [[ -z "$restarted" ]] || diff "$work/pods-before.txt" "$work/pods-after.txt" || true
   [[ -z "$restarted" ]] || fail "pods restarted or deleted during the takeover: $restarted"
   pass "takeover: no pod restarted except the drifted podinfo release"
 fi
