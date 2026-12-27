@@ -374,8 +374,9 @@ func fetch(ctx context.Context, o Options, url string) ([]*unstructured.Unstruct
 	}
 }
 
-// Temporary errors of the server that has the manifests are retried.
-const fetchAttempts = 4
+// Temporary errors of the server that has the manifests are retried for about a
+// minute (2, 4, 8, 16 and 32 seconds). GitHub's 503s can outlast a few seconds.
+const fetchAttempts = 6
 
 var fetchDelay = 2 * time.Second
 
