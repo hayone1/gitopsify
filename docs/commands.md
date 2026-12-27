@@ -534,11 +534,11 @@ Usage: `gitopsify doctor [flags]`
 | Flag | Default | |
 |---|---|---|
 | `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
-| `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
+| `--argocd-version` |  | Argo CD version to install (default v3.6.7) |
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
-| `--flux-version` |  | Flux version to install (default v2.9.6) |
+| `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |
@@ -773,11 +773,11 @@ Usage: `gitopsify generate [flags]`
 | Flag | Default | |
 |---|---|---|
 | `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
-| `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
+| `--argocd-version` |  | Argo CD version to install (default v3.6.7) |
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
-| `--flux-version` |  | Flux version to install (default v2.9.6) |
+| `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |
@@ -914,11 +914,11 @@ Usage: `gitopsify init [flags]`
 | Flag | Default | |
 |---|---|---|
 | `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
-| `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
+| `--argocd-version` |  | Argo CD version to install (default v3.6.7) |
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
-| `--flux-version` |  | Flux version to install (default v2.9.6) |
+| `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |
@@ -1099,11 +1099,11 @@ Usage: `gitopsify migrate [flags]`
 | Flag | Default | |
 |---|---|---|
 | `--adopt` |  | generate sync settings that are safe for a cluster that already runs these objects |
-| `--argocd-version` |  | Argo CD version to install (default v3.5.6) |
+| `--argocd-version` |  | Argo CD version to install (default v3.6.7) |
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
-| `--flux-version` |  | Flux version to install (default v2.9.6) |
+| `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
 | `--layout` |  | environment layout: folder-per-env or repo-per-env |

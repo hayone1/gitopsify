@@ -159,7 +159,7 @@ workflow and the tests in the tap and bucket install the latest release every we
 
 ## Pinned versions
 
-`bootstrap` installs Argo CD v3.5.6 and Flux v2.9.6 by default. The versions are set in
+`bootstrap` installs Argo CD v3.6.7 and Flux v2.10.2 by default. The versions are set in
 `pkg/config/defaults.go`. Run the e2e test after changing them.
 
 ## The UI's npm packages

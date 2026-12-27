@@ -30,7 +30,7 @@ body:
     id: cluster
     attributes:
       label: Cluster
-      placeholder: "Kubernetes 1.36 on EKS, generating for Argo CD 3.5"
+      placeholder: "Kubernetes 1.36 on EKS, generating for Argo CD 3.6"
   - type: dropdown
     id: part
     attributes:
