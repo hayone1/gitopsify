@@ -12,6 +12,7 @@
 #   applicationset  the same with an ApplicationSet and progressive syncs
 #   flux      the same with Flux and Secrets sealed in-process
 #   sops      Flux with Secrets encrypted by sops and age
+#   upgrade   Argo CD and Flux go from an older version to the default one
 #   takeover  Argo CD takes over the source cluster; no pod may restart except
 #             the drifted Helm release
 #
@@ -272,7 +273,7 @@ if want applicationset; then
   mirror_redis "$dst" "$work/applicationset"
   (cd "$work" && g bootstrap -o applicationset --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   kubectl --context "kind-$dst" -n shop get widget blue >/dev/null || fail "custom resource missing"
-  pass "Argo CD ApplicationSet: every application synced in order"
+  pass "Argo CD ApplicationSet: every application synced"
 fi
 
 if want flux; then
@@ -321,6 +322,64 @@ if want sops; then
   [[ "$password" == "s3cr3t" ]] || fail "decrypted password is '$password'"
   pass "Flux decrypted the sops Secret"
 fi
+
+if want upgrade; then
+  # upgrade_repo <tool> <args...> generates and pushes the same repository again.
+  upgrade_repo() {
+    local tool=$1
+    shift
+    (cd "$work" && g generate --context "kind-$src" --tool "$tool" --env uat="kind-$dst" \
+      --repo-url "$url" --secrets local -o "upgrade-$tool" --push "$@")
+  }
+  upgrade_dst() {
+    new_dst
+    kubectl --context "kind-$dst" create namespace shop
+  }
+  # The version in the URL of the install manifests.
+  pinned() { sed -n 's|.*/\(v[0-9.]*\)/.*install.yaml$|\1|p' "$1"; }
+
+  log "update Argo CD"
+  from=${ARGOCD_FROM:-v3.5.6}
+  upgrade_dst
+  url=$(new_repo upgrade-argocd)
+  argocd_image() { kubectl --context "kind-$dst" -n argocd get deploy argocd-server -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+  upgrade_repo argocd --argocd-version "$from"
+  kubectl --context "kind-$dst" apply -f "$work/upgrade-argocd/.secrets/shop/web-db.yaml"
+  mirror_redis "$dst" "$work/upgrade-argocd"
+  (cd "$work" && g bootstrap -o upgrade-argocd --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap $from"
+  [[ $(argocd_image) == *":$from" ]] || fail "installed $(argocd_image), want $from"
+  upgrade_repo argocd
+  to=$(pinned "$work/upgrade-argocd/argocd/bootstrap/kustomization.yaml")
+  [[ -n "$to" && "$to" != "$from" ]] || fail "the repository still has $from"
+  mirror_redis "$dst" "$work/upgrade-argocd"
+  (cd "$work" && g bootstrap -o upgrade-argocd --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap $to over $from"
+  [[ $(argocd_image) == *":$to" ]] || fail "installed $(argocd_image), want $to"
+  pass "Argo CD: $from to $to with bootstrap"
+
+  log "update Flux"
+  from=${FLUX_FROM:-v2.9.6}
+  upgrade_dst
+  url=$(new_repo upgrade-flux)
+  flux_images() { kubectl --context "kind-$dst" -n flux-system get deploy -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}' | sort; }
+  release_images() { # <version>: the controllers in that release's manifests
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/fluxcd/flux2/releases/download/$1/install.yaml" -o "$work/flux-install.yaml"
+    sed -n 's/^ *image: //p' "$work/flux-install.yaml" | sort
+  }
+  flux_is() { [[ -n "$want_images" && $(flux_images) == "$want_images" ]]; }
+  upgrade_repo flux --flux-version "$from"
+  kubectl --context "kind-$dst" apply -f "$work/upgrade-flux/.secrets/shop/web-db.yaml"
+  (cd "$work" && g bootstrap -o upgrade-flux --yes --timeout 25m --wait --wait-timeout 20m) || fail "bootstrap $from"
+  want_images=$(release_images "$from")
+  flux_is || fail "installed $(flux_images), want $from"
+  upgrade_repo flux
+  to=$(pinned "$work/upgrade-flux/clusters/uat/flux-system/kustomization.yaml")
+  [[ -n "$to" && "$to" != "$from" ]] || fail "the repository still has $from"
+  want_images=$(release_images "$to")
+  wait_for "Flux to update itself to $to" 600 flux_is
+  kubectl --context "kind-$dst" -n flux-system rollout status deploy --timeout=600s
+  (cd "$work" && g status -o upgrade-flux --wait --timeout 15m) || fail "status after the update"
+  pass "Flux: $from to $to from Git"
+fi
 kind delete cluster --name "$dst" >/dev/null 2>&1 || true
 
 if want takeover; then
@@ -343,9 +402,9 @@ if want takeover; then
   mirror_redis "$src" "$work/takeover"
   (cd "$work" && g bootstrap -o takeover --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   pods > "$work/pods-after.txt"
-  restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | grep -v '^podinfo/' | grep -v '^shop/debug=' || true)
+  restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v -e '^podinfo/' -e '^shop/debug=' || true; })
   # A new pod is a rollout too, even if the old one is still there.
-  started=$(comm -13 "$work/pods-before.txt" "$work/pods-after.txt" | grep -v '^podinfo/' || true)
+  started=$(comm -13 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v '^podinfo/' || true; })
   [[ -z "$restarted$started" ]] || diff "$work/pods-before.txt" "$work/pods-after.txt" || true
   [[ -z "$restarted" ]] || fail "pods restarted or deleted during the takeover: $restarted"
   [[ -z "$started" ]] || fail "pods started during the takeover: $started"

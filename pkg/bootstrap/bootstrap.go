@@ -94,37 +94,43 @@ func Run(ctx context.Context, o Options) error {
 // one the generated repository in dir pins. The configuration can have another
 // one, for example the default of a newer gitopsify. Flux manages its own
 // install from the repository, so a newer one would be downgraded, which its
-// CRDs don't allow.
-func InstallVersion(cfg *config.Config, env *config.Environment, dir string) string {
-	version, file, url := cfg.Output.ArgoCD.Version, filepath.Join(dir, "argocd", "bootstrap", "kustomization.yaml"), render.ArgoCDInstallURL
+// CRDs don't allow. Without a release's URL in the repository, for example
+// after vendoring the manifests, it is the configured version and pinned is
+// false.
+func InstallVersion(cfg *config.Config, env *config.Environment, dir string) (version string, pinned bool) {
+	file, url := filepath.Join(dir, "argocd", "bootstrap", "kustomization.yaml"), render.ArgoCDInstallURL
+	version = cfg.Output.ArgoCD.Version
 	if cfg.Output.Tool == config.ToolFlux {
 		version, file, url = cfg.Output.Flux.Version, filepath.Join(dir, "clusters", env.Name, "flux-system", "kustomization.yaml"), render.FluxInstallURL
 	}
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return version
+		return version, false
 	}
 	var k struct {
 		Resources []string `json:"resources"`
 	}
 	if yaml.Unmarshal(b, &k) != nil {
-		return version
+		return version, false
 	}
 	before, after, _ := strings.Cut(url("VERSION"), "VERSION")
 	for _, r := range k.Resources {
 		v, isInstall := strings.CutPrefix(r, before)
 		v, isFile := strings.CutSuffix(v, after)
 		if isInstall && isFile && v != "" {
-			return v
+			return v, true
 		}
 	}
-	return version
+	return version, false
 }
 
 func (o *Options) version(configured string) string {
-	v := InstallVersion(o.Config, o.Env, o.Dir)
-	if v != configured {
-		o.log("the repository pins %s and the configuration has %s; run generate to update the repository", v, configured)
+	v, pinned := InstallVersion(o.Config, o.Env, o.Dir)
+	switch {
+	case !pinned:
+		o.log("no release URL found in the repository's kustomization.yaml, using version %s from the configuration; if the repository has the manifests of another version, set that version in gitopsify.yaml", v)
+	case v != configured:
+		o.log("using version %s, which the repository pins (the configuration has %s)", v, configured)
 	}
 	return v
 }

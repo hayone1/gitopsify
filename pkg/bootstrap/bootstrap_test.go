@@ -19,7 +19,6 @@ import (
 
 	"github.com/hayone1/gitopsify/pkg/config"
 	"github.com/hayone1/gitopsify/pkg/kube"
-	"github.com/hayone1/gitopsify/pkg/render"
 )
 
 func TestWaitReadyExplainsTimeouts(t *testing.T) {
@@ -101,30 +100,46 @@ func TestFetchStopsWhenCancelled(t *testing.T) {
 	}
 }
 
+// The golden repositories are what generate writes.
 func TestInstallVersionIsTheRepositorys(t *testing.T) {
-	dir := t.TempDir()
-	env := &config.Environment{Name: "uat"}
-	for _, c := range []struct{ tool, file, url, want string }{
-		{config.ToolArgoCD, "argocd/bootstrap/kustomization.yaml", render.ArgoCDInstallURL("v3.5.6"), "v3.5.6"},
-		{config.ToolFlux, "clusters/uat/flux-system/kustomization.yaml", render.FluxInstallURL("v2.9.6"), "v2.9.6"},
+	golden := filepath.Join("..", "..", "testdata", "golden")
+	for _, c := range []struct{ tool, dir, env, want string }{
+		{config.ToolArgoCD, "argocd-app-of-apps", "uat", config.DefaultArgoCDVersion},
+		{config.ToolArgoCD, "argocd-applicationset", "uat", config.DefaultArgoCDVersion},
+		{config.ToolArgoCD, "argocd-single", "uat", config.DefaultArgoCDVersion},
+		{config.ToolFlux, "flux-repo-per-env/uat", "uat", config.DefaultFluxVersion},
+		{config.ToolFlux, "flux-repo-per-env/prod", "prod", config.DefaultFluxVersion},
 	} {
-		cfg := &config.Config{}
-		cfg.Output.Tool = c.tool
-		cfg.Output.ArgoCD.Version, cfg.Output.Flux.Version = "v9.0.0", "v9.0.0"
-		if v := InstallVersion(cfg, env, dir); v != "v9.0.0" {
-			t.Errorf("%s without a repository: %s", c.tool, v)
-		}
-		file := filepath.Join(dir, c.file)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte("resources:\n  - namespace.yaml\n  - "+c.url+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if v := InstallVersion(cfg, env, dir); v != c.want {
-			t.Errorf("%s: %s, want %s", c.tool, v, c.want)
+		if v, pinned := installVersion(c.tool, c.env, filepath.Join(golden, c.dir)); v != c.want || !pinned {
+			t.Errorf("%s: %s, pinned %v, want %s", c.dir, v, pinned, c.want)
 		}
 	}
+}
+
+func TestInstallVersionWithoutAReleaseURL(t *testing.T) {
+	dir := t.TempDir()
+	if v, pinned := installVersion(config.ToolFlux, "uat", dir); v != "v9.0.0" || pinned {
+		t.Errorf("no repository: %s, pinned %v", v, pinned)
+	}
+	file := filepath.Join(dir, "clusters", "uat", "flux-system", "kustomization.yaml")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, content := range []string{"resources: [gotk-components.yaml, gotk-sync.yaml]\n", "not: [yaml"} {
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if v, pinned := installVersion(config.ToolFlux, "uat", dir); v != "v9.0.0" || pinned {
+			t.Errorf("%q: %s, pinned %v", content, v, pinned)
+		}
+	}
+}
+
+func installVersion(tool, env, dir string) (string, bool) {
+	cfg := &config.Config{}
+	cfg.Output.Tool = tool
+	cfg.Output.ArgoCD.Version, cfg.Output.Flux.Version = "v9.0.0", "v9.0.0"
+	return InstallVersion(cfg, &config.Environment{Name: env}, dir)
 }
 
 // During an update the old pod stays available until the new one is ready.

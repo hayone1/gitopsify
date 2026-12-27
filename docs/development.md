@@ -33,7 +33,7 @@ make lint      # go vet and gofmt
 scripts/webui-gif.sh   # docs/images/web-ui.gif, from the web UI test's screenshots
 make golden    # regenerate the golden trees (migrations and exports) after an intended output change
 make docs      # regenerate docs/commands.md after changing a command or flag
-make e2e       # auth, round trip, plain, Argo CD, Flux, SOPS and takeover on kind clusters on this machine
+make e2e       # auth, round trip, plain, Argo CD, Flux, SOPS, updates and takeover on kind clusters on this machine
 make e2e-vm    # the same suite on a throwaway Hetzner machine (needs TF_VAR_hcloud_token)
 make live      # Hetzner k3s clusters and a private GitHub repository (~40 min)
 ```

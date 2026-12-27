@@ -174,7 +174,7 @@ spec:
       namespace: argocd
       project: gitopsify    # "gitopsify" gets the environment appended (--project)
       createProject: true
-      version: v3.6.7       # installed by bootstrap                   (--argocd-version)
+      version: v3.6.7       # written to the repository; bootstrap installs it (--argocd-version)
       autoSync: true        #                                          (--no-auto-sync)
       prune: true           # false when adopt.enabled
       selfHeal: true
