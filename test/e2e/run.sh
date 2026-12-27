@@ -27,6 +27,7 @@ root=$(cd "$here/../.." && pwd)
 work=$(mktemp -d)
 src=gitopsify-e2e-src
 dst=gitopsify-e2e-dst
+registry=gitopsify-e2e-registry
 port=${GIT_PORT:-8099}
 bin="$work/gitopsify"
 export KUBECONFIG="$work/kubeconfig"
@@ -51,6 +52,7 @@ cleanup() {
   if [[ "${KEEP:-}" != 1 ]]; then
     kind delete cluster --name "$src" >/dev/null 2>&1 || true
     kind delete cluster --name "$dst" >/dev/null 2>&1 || true
+    docker rm -f "$registry" >/dev/null 2>&1 || true
     rm -rf "$work"
   else
     echo "kept: KUBECONFIG=$work/kubeconfig, work dir $work"
@@ -75,6 +77,33 @@ apps_of() { jq -r '[.apps[].name] | sort | join(",")' "$1"; }
 new_dst() {
   kind delete cluster --name "$dst" >/dev/null 2>&1 || true
   kind create cluster --name "$dst" --wait 180s ${NODE_IMAGE:+--image "$NODE_IMAGE"}
+}
+
+# mirror_redis <cluster> <repository>: Argo CD's Redis image is on
+# public.ecr.aws, which often answers CI runners with 429 Too Many Requests, and
+# its pull policy is Always. Serve the same image from Docker Hub through a local
+# registry that the cluster uses as a mirror.
+mirror_redis() {
+  local url image port node
+  url=$(grep -o 'https://.*/install.yaml' "$2/argocd/bootstrap/kustomization.yaml")
+  curl -fsSL --retry 5 --retry-all-errors "$url" -o "$work/argocd-install.yaml"
+  image=$(sed -n 's|.*image: public.ecr.aws/docker/library/||p' "$work/argocd-install.yaml" | sort -u)
+  [[ "$image" == redis:* ]] || fail "unexpected Redis image in $url: $image"
+  docker rm -f "$registry" >/dev/null 2>&1 || true
+  docker run -d --name "$registry" --network kind -p 127.0.0.1::5000 registry:2 >/dev/null
+  port=$(docker port "$registry" 5000/tcp | sed 's/.*://')
+  wait_for "the local registry" 60 curl -fsS "http://127.0.0.1:$port/v2/"
+  wait_for "$image from Docker Hub" 180 docker pull "$image"
+  docker tag "$image" "127.0.0.1:$port/docker/library/$image"
+  docker push -q "127.0.0.1:$port/docker/library/$image"
+  for node in $(kind get nodes --name "$1"); do
+    docker exec -i "$node" sh -c 'mkdir -p /etc/containerd/certs.d/public.ecr.aws && cat > /etc/containerd/certs.d/public.ecr.aws/hosts.toml' <<EOF
+server = "https://public.ecr.aws"
+
+[host."http://$registry:5000"]
+  capabilities = ["pull", "resolve"]
+EOF
+  done
 }
 
 log "building"
@@ -217,7 +246,10 @@ if want argocd; then
   kubectl --context "kind-$dst" apply -f "$work/argocd/.secrets/shop/web-db.yaml"
   # kind has no ingress controller or metrics server: Ingresses and the HPA
   # can't become healthy, so wait for the sync and check the explanations.
+  mirror_redis "$dst" "$work/argocd"
   (cd "$work" && g bootstrap -o argocd --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
+  docker logs "$registry" > "$work/registry.log" 2>&1
+  grep -q 'redis/manifests.*ns=public.ecr.aws' "$work/registry.log" || fail "the cluster didn't use the local registry"
   (cd "$work" && g status -o argocd --format json) > "$work/argocd-status.json" || true
   [[ $(jq 'length' "$work/argocd-status.json") -ge 8 ]] || fail "too few applications"
   jq -e 'all(.[]; .sync == "Synced")' "$work/argocd-status.json" >/dev/null || fail "not every application synced"
@@ -237,6 +269,7 @@ if want applicationset; then
     --repo-url "$url" --secrets local -o applicationset --push)
   kubectl --context "kind-$dst" create namespace shop
   kubectl --context "kind-$dst" apply -f "$work/applicationset/.secrets/shop/web-db.yaml"
+  mirror_redis "$dst" "$work/applicationset"
   (cd "$work" && g bootstrap -o applicationset --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   kubectl --context "kind-$dst" -n shop get widget blue >/dev/null || fail "custom resource missing"
   pass "Argo CD ApplicationSet: every application synced in order"
@@ -307,6 +340,7 @@ if want takeover; then
   pods > "$work/pods-before.txt"
   (cd "$work" && g adopt -c takeover/gitopsify.yaml --helm-records backup-delete --yes --backup-dir helm-backup)
   ls "$work/helm-backup"/*/sh.helm.release.v1.* >/dev/null || fail "no Helm record backups"
+  mirror_redis "$src" "$work/takeover"
   (cd "$work" && g bootstrap -o takeover --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   pods > "$work/pods-after.txt"
   restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | grep -v '^podinfo/' | grep -v '^shop/debug=' || true)
