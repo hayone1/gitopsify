@@ -2,8 +2,8 @@ apiVersion: v2
 name: gitopsify
 description: Web UI and API server for gitopsify, which generates GitOps repositories and Terraform from running clusters and tools
 type: application
-version: 0.3.0-rc.1
-appVersion: "0.3.0-rc.1"
+version: 0.3.0-rc.2
+appVersion: "0.3.0-rc.2"
 home: https://github.com/hayone1/gitopsify
 sources:
   - https://github.com/hayone1/gitopsify
@@ -21,4 +21,4 @@ annotations:
       url: https://github.com/hayone1/gitopsify/issues
   artifacthub.io/images: |
     - name: gitopsify
-      image: docker.io/hayone/gitopsify:0.3.0-rc.1
+      image: docker.io/hayone/gitopsify:0.3.0-rc.2

@@ -889,3 +889,50 @@ func TestStoresNUL(t *testing.T) {
 		})
 	}
 }
+
+// A volume that hangs while sessions are saved doesn't stop signed-in requests.
+func TestSessionsReadableWhileSaving(t *testing.T) {
+	f, err := newFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := f.createSession(ctx, SessionInfo{ID: "a", Username: "ada", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	syncing, resume := make(chan struct{}), make(chan struct{})
+	f.syncFile = func(*os.File) error {
+		close(syncing)
+		<-resume
+		return nil
+	}
+	created := make(chan error, 1)
+	go func() {
+		created <- f.createSession(ctx, SessionInfo{ID: "b", Username: "ada", ExpiresAt: time.Now().Add(time.Hour)})
+	}()
+	select {
+	case <-syncing:
+	case err := <-created:
+		t.Fatalf("saved without syncing: %v", err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := f.getSession(ctx, "a")
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("getSession waits for the save")
+	}
+	close(resume)
+	if err := <-created; err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := f.listSessions(ctx, "ada"); len(l) != 2 {
+		t.Errorf("sessions: %v", l)
+	}
+}

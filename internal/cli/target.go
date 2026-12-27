@@ -391,7 +391,11 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 	}
 	u.Success("%s is syncing %s into %s", cfg.Output.Tool, repoURLOf(cfg, env), c.Context)
 	if !b.wait {
-		u.Step("follow it with: gitopsify status%s --env %s", o.configArg(cfg), env.Name)
+		file := o.configFor(cfg)
+		u.Step("follow it with: gitopsify status%s --env %s", configArg(file), env.Name)
+		if note := accessNote(file, cfg, env.Name, false); note != "" {
+			u.Step("%s", note)
+		}
 		return nil
 	}
 	st, err := waitSynced(cmd.Context(), u, cfg, env, c, envDir(cfg, env.Name), b.waitTimeout, b.waitFor)

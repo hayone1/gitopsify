@@ -140,6 +140,37 @@ func TestGenerateAndRegenerate(t *testing.T) {
 	if code, out, errOut := run(t, "generate", "--from-file", dump, "--tool", "argocd"); code != 0 || !strings.Contains(out+errOut, "bootstrap -c gitops/gitopsify.yaml --env uat") {
 		t.Errorf("next steps with ./gitopsify.yaml and --tool: exit %d: %s%s", code, out, errOut)
 	}
+	// The commands that read the source again get the same dump.
+	if _, out, errOut := run(t, "generate", "--from-file", dump, "-o", "out"); !strings.Contains(out+errOut, "--env uat --from-file "+dump+" && gitopsify diff") {
+		t.Errorf("next steps without --from-file: %s%s", out, errOut)
+	}
+	// Connection flags are asked for again, also when a file is used as it is.
+	const hint = "connection settings of this run"
+	for _, args := range [][]string{{}, {"-c", "out/gitopsify.yaml"}, {"-c", "out/gitopsify.yaml", "-o", "out3"}} {
+		args = append([]string{"generate", "--from-file", dump}, args...)
+		if code, out, errOut := run(t, args...); code != 0 || strings.Contains(out+errOut, hint) {
+			t.Errorf("%v: exit %d: %s%s", args, code, out, errOut)
+		}
+		args = append(args, "--target-kubeconfig", "kc")
+		if code, out, errOut := run(t, args...); code != 0 || !strings.Contains(out+errOut, hint) {
+			t.Errorf("%v: exit %d: %s%s", args, code, out, errOut)
+		}
+	}
+	t.Setenv("T", "secret")
+	for _, c := range []struct {
+		run, saved config.Access
+		same       bool
+	}{
+		{config.Access{Context: "uat"}, config.Access{Context: "uat"}, true},
+		{config.Access{Context: "other"}, config.Access{Context: "uat"}, false},
+		{config.Access{Token: "secret"}, config.Access{TokenFile: "token"}, true},
+		{config.Access{Token: "flag"}, config.Access{}, false},
+		{config.Access{}, config.Access{ImpersonateGroups: []string{}}, true},
+	} {
+		if got := sameAccess(c.run, c.saved, "T"); got != c.same {
+			t.Errorf("sameAccess(%+v, %+v) = %v", c.run, c.saved, got)
+		}
+	}
 	// Another directory not made by gitopsify is refused without --force.
 	if err := os.MkdirAll("other", 0o755); err != nil {
 		t.Fatal(err)
