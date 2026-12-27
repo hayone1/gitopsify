@@ -110,7 +110,7 @@ EOF
 # mirror_used fails if the cluster pulled Redis from public.ecr.aws after all.
 mirror_used() {
   docker logs "$registry" > "$work/registry.log" 2>&1
-  grep -q 'redis/manifests.*ns=public.ecr.aws' "$work/registry.log" || fail "the cluster didn't use the local registry"
+  grep -q 'redis/manifests.*ns=public.ecr.aws HTTP/[0-9.]*" 200 ' "$work/registry.log" || fail "the cluster didn't use the local registry"
 }
 
 log "building"

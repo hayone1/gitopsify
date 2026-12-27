@@ -114,6 +114,9 @@ To update an Argo CD or Flux that `bootstrap` installed, read the release notes 
 version, set it in `gitopsify.yaml` or with `--argocd-version` or `--flux-version`, run
 `generate` and push the result. Flux updates itself from Git. For Argo CD, run `bootstrap`
 again with the same options as the first time, including `--ssh-key` and `--known-hosts`.
+Use an up-to-date copy of the repository: `bootstrap` installs the version in that copy,
+even if the cluster has a newer one. Apps that were synced before the update count as
+synced for `--wait`, so check in Argo CD that they are refreshed afterwards.
 
 If you already run Argo CD or Flux that `bootstrap` did not install, do not use it. Add the
 repository to your installation and apply `argocd/<env>/root.yaml`, or the
