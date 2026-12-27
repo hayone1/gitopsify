@@ -29,6 +29,8 @@ releases can contain breaking changes. These are listed under "Changed".
 
 ### Changed
 
+- `bootstrap` installs Argo CD v3.6.7 and Flux v2.10.2 by default. It also waits for
+  Argo CD's Redis, and retries when the install manifests cannot be downloaded.
 - Overlays are now strategic merge patches. Items removed from a list for one
   environment stay removed.
 - gitopsify no longer regenerates an output directory from a different cluster

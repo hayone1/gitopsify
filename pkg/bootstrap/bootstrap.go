@@ -89,6 +89,11 @@ func Run(ctx context.Context, o Options) error {
 	return fmt.Errorf("--tool %s has nothing to bootstrap; apply the manifests with apply-%s.sh", o.Config.Output.Tool, o.Env.Name)
 }
 
+// argoDeployments must be ready before the root application is applied. Without
+// Redis, whose image comes from another registry, the repo server can't
+// generate manifests: syncs then only fail with "context deadline exceeded".
+var argoDeployments = []string{"argocd-redis", "argocd-server", "argocd-repo-server", "argocd-applicationset-controller"}
+
 func argoCD(ctx context.Context, o Options) error {
 	a := o.Config.Output.ArgoCD
 	c := o.Client
@@ -124,7 +129,7 @@ func argoCD(ctx context.Context, o Options) error {
 		return err
 	}
 	o.log("waiting for Argo CD to become ready")
-	if err := waitReady(ctx, c, a.Namespace, []string{"argocd-server", "argocd-repo-server", "argocd-applicationset-controller"}, []string{"argocd-application-controller"}, o.Timeout); err != nil {
+	if err := waitReady(ctx, c, a.Namespace, argoDeployments, []string{"argocd-application-controller"}, o.Timeout); err != nil {
 		return err
 	}
 	root := filepath.Join(o.Dir, "argocd", o.Env.Name, "root.yaml")
@@ -299,23 +304,46 @@ func fetch(ctx context.Context, hc *http.Client, url string) ([]*unstructured.Un
 	if hc == nil {
 		hc = &http.Client{Timeout: 2 * time.Minute}
 	}
+	delay := fetchDelay
+	for attempt := 1; ; attempt++ {
+		b, retry, err := get(ctx, hc, url)
+		if err == nil {
+			return helm.ManifestObjects(string(b)), nil
+		}
+		if !retry || attempt == fetchAttempts {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
+}
+
+// Temporary errors of the server that has the manifests are retried.
+const fetchAttempts = 4
+
+var fetchDelay = 2 * time.Second
+
+// get reads url and reports whether an error is worth another attempt.
+func get(ctx context.Context, hc *http.Client, url string) (body []byte, retry bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, ctx.Err() == nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+		retry = resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests
+		return nil, retry, fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
 	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	return helm.ManifestObjects(string(b)), nil
+	return b, err != nil && ctx.Err() == nil, err
 }
 
 // applyAll applies CRDs first and waits for them, then everything else.

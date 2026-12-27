@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/hayone1/gitopsify/pkg/kube"
@@ -52,5 +55,48 @@ func TestMergeKnownHosts(t *testing.T) {
 	got := MergeKnownHosts("github.com ssh-ed25519 AAA\n", "# comment\ngit.acme.io ssh-ed25519 BBB\ngithub.com ssh-ed25519 AAA\n")
 	if got != "github.com ssh-ed25519 AAA\ngit.acme.io ssh-ed25519 BBB\n" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestFetchRetriesTemporaryErrors(t *testing.T) {
+	defer func(d time.Duration) { fetchDelay = d }(fetchDelay)
+	fetchDelay = time.Millisecond
+	for _, c := range []struct {
+		name     string
+		statuses []int
+		requests int
+		ok       bool
+	}{
+		{"works after two errors", []int{503, 429, 200}, 3, true},
+		{"not found", []int{404}, 1, false},
+		{"stays unavailable", []int{503, 503, 503, 503}, fetchAttempts, false},
+	} {
+		requests := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(c.statuses[min(requests, len(c.statuses)-1)])
+			requests++
+			_, _ = w.Write([]byte("apiVersion: v1\nkind: Namespace\nmetadata: {name: argocd}\n"))
+		}))
+		objs, err := fetch(context.Background(), nil, srv.URL)
+		srv.Close()
+		if (err == nil) != c.ok || requests != c.requests || c.ok && len(objs) != 1 {
+			t.Errorf("%s: %d objects, %d requests, %v", c.name, len(objs), requests, err)
+		}
+	}
+}
+
+// Argo CD without Redis looks ready but can't sync anything.
+func TestArgoCDIsNotReadyWithoutRedis(t *testing.T) {
+	var objs []runtime.Object
+	for _, name := range argoDeployments {
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "argocd"}}
+		if name != "argocd-redis" {
+			d.Status = appsv1.DeploymentStatus{UpdatedReplicas: 1, AvailableReplicas: 1}
+		}
+		objs = append(objs, d)
+	}
+	err := waitReady(context.Background(), &kube.Client{Kubernetes: fake.NewClientset(objs...)}, "argocd", argoDeployments, nil, time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "waiting for deployment/argocd-redis in namespace") {
+		t.Errorf("err = %v", err)
 	}
 }

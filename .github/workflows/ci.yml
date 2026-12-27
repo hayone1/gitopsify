@@ -106,7 +106,12 @@ jobs:
       # kind publishes images some time after a Kubernetes release. Until then,
       # build one from the release's binaries.
       - run: |
-          docker pull "$NODE_IMAGE" || kind build node-image "$KUBERNETES" --image "$NODE_IMAGE"
+          docker pull "$NODE_IMAGE" && exit
+          for i in 1 2 3; do
+            kind build node-image "$KUBERNETES" --image "$NODE_IMAGE" && exit
+            sleep 20
+          done
+          exit 1
         env:
           KUBERNETES: ${{ matrix.kubernetes }}
           NODE_IMAGE: kindest/node:${{ matrix.kubernetes }}
