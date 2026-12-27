@@ -128,7 +128,7 @@ func (o *Options) version(configured string) string {
 	v, pinned := InstallVersion(o.Config, o.Env, o.Dir)
 	switch {
 	case !pinned:
-		o.log("no release URL found in the repository's kustomization.yaml, using version %s from the configuration; if the repository has the manifests of another version, set that version in gitopsify.yaml", v)
+		o.log("could not read a version from the repository's kustomization.yaml, using the standard manifests of %s, the version in the configuration", v)
 	case v != configured:
 		o.log("using version %s, which the repository pins (the configuration has %s)", v, configured)
 	}

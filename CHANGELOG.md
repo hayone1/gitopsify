@@ -29,10 +29,12 @@ releases can contain breaking changes. These are listed under "Changed".
 
 ### Changed
 
-- The default versions are Argo CD v3.6.7 and Flux v2.10.2. A version that is set in
-  `gitopsify.yaml` is kept. Otherwise, the next `generate` changes the version in the
-  repository. Flux then updates itself from Git. Argo CD is updated when you run
-  `bootstrap` again.
+- The default versions are Argo CD v3.6.7 and Flux v2.10.2. The `gitopsify.yaml` that
+  `generate` saves in the repository contains a version, so if you generate with that
+  file, you stay on your current version until you change it. If your configuration has
+  no version, the next `generate` changes it in the repository. Flux then updates itself
+  from Git. Argo CD is updated when you run `bootstrap` again
+  ([docs](https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#bootstrapping)).
   - Flux 2.10 does not support Kubernetes 1.34 and has breaking changes. Read its
     [release notes](https://github.com/fluxcd/flux2/releases/tag/v2.10.0) before you
     push the new version. To stay on 2.9, use `--flux-version v2.9.6`.

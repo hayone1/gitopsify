@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -131,6 +132,24 @@ func TestInstallVersionWithoutAReleaseURL(t *testing.T) {
 		}
 		if v, pinned := installVersion(config.ToolFlux, "uat", dir); v != "v9.0.0" || pinned {
 			t.Errorf("%q: %s, pinned %v", content, v, pinned)
+		}
+	}
+}
+
+func TestVersionMessages(t *testing.T) {
+	golden := filepath.Join("..", "..", "testdata", "golden", "argocd-single")
+	for _, c := range []struct{ dir, configured, want, message string }{
+		{golden, config.DefaultArgoCDVersion, config.DefaultArgoCDVersion, ""},
+		{golden, "v9.0.0", config.DefaultArgoCDVersion, "which the repository pins"},
+		{t.TempDir(), "v9.0.0", "v9.0.0", "could not read a version"},
+	} {
+		cfg := &config.Config{}
+		cfg.Output.Tool, cfg.Output.ArgoCD.Version = config.ToolArgoCD, c.configured
+		var logged string
+		o := Options{Config: cfg, Env: &config.Environment{Name: "uat"}, Dir: c.dir,
+			Log: func(format string, args ...any) { logged += fmt.Sprintf(format, args...) }}
+		if v := o.version(c.configured); v != c.want || !strings.Contains(logged, c.message) || (c.message == "") != (logged == "") {
+			t.Errorf("%s, configured %s: %s, logged %q", c.dir, c.configured, v, logged)
 		}
 	}
 }

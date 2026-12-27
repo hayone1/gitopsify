@@ -113,7 +113,7 @@ gitopsify tests with both also pass on Kubernetes 1.38. On Kubernetes 1.34, use
 To update an Argo CD or Flux that `bootstrap` installed, read the release notes of the new
 version, set it in `gitopsify.yaml` or with `--argocd-version` or `--flux-version`, run
 `generate` and push the result. Flux updates itself from Git. For Argo CD, run `bootstrap`
-again.
+again with the same options as the first time, including `--ssh-key` and `--known-hosts`.
 
 If you already run Argo CD or Flux that `bootstrap` did not install, do not use it. Add the
 repository to your installation and apply `argocd/<env>/root.yaml`, or the
