@@ -113,6 +113,13 @@ mirror_used() {
   grep -q 'redis/manifests.*ns=public.ecr.aws HTTP/[0-9.]*" 200 ' "$work/registry.log" || fail "the cluster didn't use the local registry"
 }
 
+# refused <output directory> <expected message>: bootstrap leaves an Argo CD or
+# Flux that something else installed alone.
+refused() {
+  if (cd "$work" && g bootstrap -o "$1" --yes) > "$work/refused.log" 2>&1; then fail "bootstrap didn't refuse the existing installation"; fi
+  grep -q "$2" "$work/refused.log" || fail "unexpected error: $(cat "$work/refused.log")"
+}
+
 log "building"
 (cd "$root" && CGO_ENABLED=0 go build -o "$bin" ./cmd/gitopsify && go build -o "$work/githttp" ./test/e2e/githttp)
 
@@ -253,6 +260,12 @@ if want argocd; then
   kubectl --context "kind-$dst" apply -f "$work/argocd/.secrets/shop/web-db.yaml"
   # kind has no ingress controller or metrics server: Ingresses and the HPA
   # can't become healthy, so wait for the sync and check the explanations.
+  # An Argo CD that something else installed (its repo server is enough) stays.
+  kubectl --context "kind-$dst" create namespace argocd
+  kubectl --context "kind-$dst" -n argocd create deployment argocd-repo-server --image=registry.k8s.io/pause:3.10 --replicas=0
+  refused argocd "already has Argo CD in namespace argocd"
+  [[ -z $(kubectl --context "kind-$dst" get crd applications.argoproj.io --ignore-not-found) ]] || fail "bootstrap changed the cluster"
+  kubectl --context "kind-$dst" delete namespace argocd --wait=true
   mirror_redis "$dst" "$work/argocd"
   (cd "$work" && g bootstrap -o argocd --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   mirror_used
@@ -290,6 +303,22 @@ if want flux; then
   url=$(new_repo flux)
   (cd "$work" && g generate --context "kind-$src" --tool flux --env uat="kind-$dst" \
     --repo-url "$url" --secrets sealed-secrets -o flux --push)
+
+  # A Flux that something else installed is left alone, with and without the root
+  # objects of "flux bootstrap".
+  install=$(grep -o 'https://.*/install.yaml' "$work/flux/clusters/uat/flux-system/kustomization.yaml")
+  curl -fsSL --retry 5 --retry-all-errors "$install" -o "$work/other-flux.yaml"
+  kubectl --context "kind-$dst" apply --server-side -f "$work/other-flux.yaml"
+  refused flux "already has Flux in namespace flux-system"
+  kubectl --context "kind-$dst" wait --for=condition=Established crd --all --timeout=120s
+  sed -e 's|url: .*|url: https://example.com/other.git|' "$work/flux/clusters/uat/flux-system/gotk-sync.yaml" > "$work/other-sync.yaml"
+  kubectl --context "kind-$dst" apply -f "$work/other-sync.yaml"
+  refused flux "already syncs https://example.com/other.git"
+  [[ $(kubectl --context "kind-$dst" -n flux-system get gitrepository flux-system -o jsonpath='{.spec.url}') == https://example.com/other.git ]] || fail "bootstrap changed the existing Flux"
+  kubectl --context "kind-$dst" delete -f "$work/other-sync.yaml" --wait=true
+  kubectl --context "kind-$dst" delete -f "$work/other-flux.yaml" --wait=true --timeout=300s
+  pass "bootstrap refuses an existing Flux"
+
   (cd "$work" && g bootstrap -o flux --yes --timeout 25m --wait --wait-timeout 20m) || fail "bootstrap --wait"
   [[ $(kubectl --context "kind-$dst" get helmreleases.helm.toolkit.fluxcd.io -A -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' | grep -c '^True$') == 2 ]] || fail "HelmReleases not ready"
   password=$(kubectl --context "kind-$dst" -n shop get secret web-db -o jsonpath='{.data.password}' | base64 -d)
@@ -390,6 +419,11 @@ if want upgrade; then
   wait_for "Flux to update itself to $to" 600 flux_is
   kubectl --context "kind-$dst" -n flux-system rollout status deploy --timeout=600s
   (cd "$work" && g status -o upgrade-flux --wait --timeout 15m) || fail "status after the update"
+  # It is still recognized as gitopsify's own without its root Kustomization.
+  # Deleting a suspended Kustomization doesn't prune.
+  kubectl --context "kind-$dst" -n flux-system patch kustomization flux-system --type merge -p '{"spec":{"suspend":true}}'
+  kubectl --context "kind-$dst" -n flux-system delete kustomization flux-system --wait=true
+  (cd "$work" && g bootstrap -o upgrade-flux --yes --timeout 25m) || fail "bootstrap again after the update"
   pass "Flux: $from to $to from Git"
 fi
 kind delete cluster --name "$dst" >/dev/null 2>&1 || true

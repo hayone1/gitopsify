@@ -86,8 +86,16 @@ gitopsify bootstrap -c gitops/gitopsify.yaml --env prod --wait
 gitopsify status -c gitops/gitopsify.yaml --env prod
 ```
 
-If Argo CD or Flux already runs in the cluster, only apply the root object. Don't
-install a second instance.
+If Argo CD already runs in the cluster, don't install a second instance: add the
+repository to it and apply only `argocd/<env>/root.yaml`.
+
+If Flux already runs in the cluster, don't apply `clusters/<env>/flux-system`. Flux
+would switch to the new repository and delete what it deployed from the old one.
+gitopsify can't add its apps to
+an existing Flux yet. Tell the person, and see
+https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux
+for the alternatives. Never pass `--replace-existing` to `bootstrap` unless the
+person asks for it.
 
 ## 6. Verify nothing restarted
 
@@ -103,9 +111,11 @@ Pruning deletes objects that are in the cluster but not in Git, so first check t
 nothing important is missing from Git. Use the "orphaned resources" view of Argo CD or
 `gitopsify scan` for this.
 
-Then remove `--adopt` (or `adopt.enabled: true`) and generate again. Argo CD pruning is
-then on by default. `output.argocd.prune: true` is rejected while adopt is enabled.
-Review the `diff` and push.
+Then set `prune: true` in the files in `argocd/<env>/apps/`, review the change and push.
+Flux already prunes.
+
+Don't run `generate` again to do this. It skips objects that Argo CD or Flux manages, so it
+would remove the apps from the repository, and the GitOps tool could then delete them.
 
 ## Rollback
 

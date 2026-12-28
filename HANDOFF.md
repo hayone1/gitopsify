@@ -1,6 +1,6 @@
 # Handoff: gitopsify
 
-State as of 2026-12-26. Repo: https://github.com/hayone1/gitopsify (public since
+State as of 2026-12-28. Repo: https://github.com/hayone1/gitopsify (public since
 2026-11-07). Latest release v0.2.0 (2026-11-08), not announced: the user decides
 when. On 2026-12-25 the user accepted the plan to announce without waiting for
 the registry website, as a public alpha: the CLI is called beta; the web UI,
@@ -10,11 +10,16 @@ server, scheduled sync and exports alpha (README "Project status").
 still v0.2.0). It holds everything since v0.2.0: web UI, team server, remote
 CLI, scheduled sync, merge rules, revocable sessions, signed releases.
 
-**v0.3.0-rc.2 is prepared** (2026-12-26, PR #13) with the fixes since rc.1: the
-sign-in rate limit, outages on the sign-in page, the Docker command, sessions and
-the audit log no longer block requests that only read when the volume is slow, the next steps `generate`
-prints, and rewritten docs. To release it:
-`git tag v0.3.0-rc.2 && git push origin v0.3.0-rc.2` on `main`. Then check the
+**v0.3.0-rc.2 is out** (2026-12-26, commit 11d808f, a pre-release: `latest` is
+still v0.2.0). The release workflow and the installers on Linux, macOS and Windows
+passed, and the attestations of the archive, the image and the chart verify. Known
+bug, fixed in rc.3: `bootstrap` says Argo CD is ready while its Redis isn't running.
+
+**v0.3.0-rc.3 is prepared** (2026-12-28, branch `release/v0.3.0-rc.3`) with PR #14:
+Argo CD v3.6.7 and Flux v2.10.2 as defaults, tests on Kubernetes 1.37 and 1.38, and
+`bootstrap` installs the version the repository pins and waits for complete
+rollouts. To release it, merge the pull request, then
+`git tag v0.3.0-rc.3 && git push origin v0.3.0-rc.3` on `main`. Then check the
 release workflow and that `latest` is still v0.2.0.
 
 The SDK is tagged `sdk/v0.1.1`; the committed `go.work` points development and
@@ -29,6 +34,9 @@ checks `test`, `webui` and `image`; CodeRabbit comments on those under 100 files
 After a `generate` with flags only, `check`, `diff` and `bootstrap` need
 `-c <output>/gitopsify.yaml`. That file has no kubeconfig paths or tokens on purpose
 (`accessNote` in internal/cli/generate.go asks for them).
+
+Open Dependabot alert (low): `node-forge` 1.4.5 in `ui/pnpm-lock.yaml`, fixed in 1.5.0.
+Dependabot's own update failed on 2026-12-28. Update it before the final v0.3.0.
 
 **Before the final v0.3.0:**
 1. Let a few people run the rc on real clusters (issue form "Feedback"); fix what they find.
@@ -46,11 +54,22 @@ After a `generate` with flags only, `check`, `diff` and `bootstrap` need
 3. `scripts/set-version.sh v0.3.0`, a date in CHANGELOG.md, remove the release
    candidate notes from README.md and docs/install.md; pull request; tag.
 4. Add the chart to artifacthub.io (charts/gitopsify/artifacthub-repo.yml).
+5. `bootstrap` doesn't check for a newer Argo CD or Flux in the cluster: an old clone
+   downgrades Argo CD without a warning. Found in the review of PR #14, older than it.
+   `--wait` after an update also accepts the sync status from before it (documented).
 
 **Writing style:** the user finds the old texts "too AI like". README, docs, CLI
 help and descriptions follow the rules in CLAUDE.md ("Writing"), taken from
 Velero, Flux, Helmfile, Terraformer, stern and pv-migrate. All docs, the CLI
 help and the skills were rewritten this way on 2026-12-25.
+
+## Verified for v0.3.0-rc.3 (2026-12-27, PR #14)
+- Commit 8ff249b, every CI job (run 52074467615): all stages on Kubernetes 1.37 and
+  1.38, including the ApplicationSet pattern and updates from Argo CD v3.5.6 and Flux
+  v2.9.6; reading, generating and applying on 1.34 to 1.36; the web UI.
+- 137a361: 20 repeated Argo CD installs, 10 on each version, all passed.
+- Upstream doesn't list 1.38 yet: Flux 2.10 supports 1.35 to 1.37, Argo CD 3.6 is
+  tested on 1.34 to 1.37.
 
 ## Verified for v0.3.0-rc.1 (2026-12-25)
 - The published rc on a clean VM, following the docs: installer (latest and
@@ -373,7 +392,11 @@ scripts/set-version.sh vX.Y.Z && git commit -am ... && git tag vX.Y.Z && git pus
   2026-12-25, before that change).
 - Golden `.gitignore`s ignore `.secrets/` and `*.secrets.auto.tfvars`; `make golden`
   force-adds them (`git add -A` doesn't: that broke CI on PR #1).
-- Pinned defaults: Argo CD v3.5.6, Flux v2.9.6 (`pkg/config/defaults.go`).
+- Pinned defaults: Argo CD v3.6.7, Flux v2.10.2 (`pkg/config/defaults.go`).
+- public.ecr.aws (Argo CD's Redis image) answers about a fifth of the GitHub runners with
+  429 for as long as a job waits, and the pull policy is Always. `mirror_redis` in
+  `test/e2e/run.sh` serves the image from Docker Hub through a local registry.
+- kind has no 1.38 node image yet, so CI builds one from the release.
 - Argo CD 3 doesn't store resource health in Applications (status inspects
   resources itself). k8s 1.37 bumps `generation` on annotation changes (judge
   takeovers by pod UIDs).

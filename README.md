@@ -198,6 +198,9 @@ volumes, use [pv-migrate](https://github.com/utkuozdemir/pv-migrate),
 Objects that are already managed by Argo CD, Flux or Config Sync are skipped by
 default.
 
+The generated repository can be added to an existing Argo CD, but not yet to an
+[existing Flux](docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux).
+
 ## Contributing
 
 Bug reports, feature requests and pull requests are welcome. If you tried

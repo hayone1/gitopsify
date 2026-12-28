@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -336,6 +337,7 @@ type bootstrapFlags struct {
 	wait        bool
 	waitTimeout time.Duration
 	waitFor     string
+	replace     bool
 }
 
 func (b *bootstrapFlags) add(cmd *cobra.Command) {
@@ -349,7 +351,8 @@ func (b *bootstrapFlags) add(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&b.wait, "wait", false, "wait until all apps are synced and healthy after the bootstrap")
 	cmd.Flags().DurationVar(&b.waitTimeout, "wait-timeout", 20*time.Minute, "maximum time to wait with --wait")
 	cmd.Flags().StringVar(&b.waitFor, "wait-for", "healthy", "status to wait for with --wait: healthy, or synced (applied, health is not checked)")
-	inGroup(cmd.Flags(), groupBootstrap, "git-username", "git-token", "ssh-key", "known-hosts", "sops-age-key", "timeout", "yes", "wait", "wait-timeout", "wait-for")
+	cmd.Flags().BoolVar(&b.replace, "replace-existing", false, "install over an Argo CD or Flux in the same namespace that gitopsify did not install. A Flux that syncs another repository then deletes the objects that it deployed from there")
+	inGroup(cmd.Flags(), groupBootstrap, "replace-existing", "git-username", "git-token", "ssh-key", "known-hosts", "sops-age-key", "timeout", "yes", "wait", "wait-timeout", "wait-for")
 	complete(cmd.Flags(), "wait-for", "healthy", "synced")
 }
 
@@ -365,7 +368,13 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 	if !pinned {
 		version += " (the version in the configuration; the repository doesn't name one)"
 	}
+	if err := checkInstall(cmd.Context(), c, cfg, env, b); err != nil {
+		return err
+	}
 	if !b.yes {
+		if b.replace {
+			u.Warn("--replace-existing: an Argo CD or Flux that is already there is replaced, and Flux deletes what it deployed from another repository")
+		}
 		ok, err := u.Confirm(fmt.Sprintf("Install %s %s into %s and sync %s?", cfg.Output.Tool, version, c.Context, repoURLOf(cfg, env)), "Context "+c.Context+" at "+c.Server, true)
 		if err != nil {
 			return err
@@ -385,9 +394,11 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 		SOPSAgeKeyFile: config.ExpandHome(b.sopsAgeKey),
 		Timeout:        b.timeout,
 		Log:            u.Step,
+
+		ReplaceExisting: b.replace,
 	})
 	if err != nil {
-		return err
+		return existingInstallHelp(err, env.Name)
 	}
 	u.Success("%s is syncing %s into %s", cfg.Output.Tool, repoURLOf(cfg, env), c.Context)
 	if !b.wait {
@@ -405,6 +416,35 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 	}
 	u.Success("%d objects %s in %s", len(st), map[string]string{"synced": "synced", "healthy": "synced and healthy"}[b.waitFor], env.Name)
 	return nil
+}
+
+const existingDocs = "https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux"
+
+// checkInstall fails if the cluster has an Argo CD or Flux that a bootstrap
+// would overwrite.
+func checkInstall(ctx context.Context, c *kube.Client, cfg *config.Config, env *config.Environment, b bootstrapFlags) error {
+	return existingInstallHelp(bootstrap.CheckExisting(ctx, bootstrap.Options{
+		Config: cfg, Env: env, Client: c, Dir: envDir(cfg, env.Name), ReplaceExisting: b.replace,
+	}), env.Name)
+}
+
+// existingInstallHelp adds what to do about an Argo CD or Flux that was there
+// before.
+func existingInstallHelp(err error, env string) error {
+	var existing *bootstrap.ExistingInstallError
+	if !errors.As(err, &existing) {
+		return err
+	}
+	var help string
+	if existing.Tool == config.ToolArgoCD {
+		help = fmt.Sprintf("To use that Argo CD, add the repository to it and apply argocd/%s/root.yaml.", env)
+	} else {
+		help = "gitopsify can't add its apps to an existing Flux yet. Do not apply gotk-sync.yaml, because Flux would delete what it deploys now."
+	}
+	if existing.Namespace == "" {
+		help += " To install over it, pass --replace-existing."
+	}
+	return fmt.Errorf("%w. %s See %s", err, help, existingDocs)
 }
 
 // repoURLOf returns the repository an environment syncs from.
@@ -426,6 +466,9 @@ generated repository. Push the repository before you run this command.
 This command installs the pinned release, applies the settings that the
 generated apps need, adds the repository credentials, and applies the root
 object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
+
+If the cluster already has an Argo CD or Flux that gitopsify did not install, or a
+Flux that syncs another repository, the command fails without changing the cluster.
 
 It does not need access to the source cluster.`,
 		Example: `  gitopsify bootstrap --env uat --git-token "$GITHUB_TOKEN"

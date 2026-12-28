@@ -34,7 +34,7 @@ Push this directory to `git@github.com:acme/gitops-uat.git` (branch `main`), the
 gitopsify bootstrap -c gitopsify.yaml --env uat
 ```
 
-or use the Flux CLI, which reuses the same layout:
+or use the Flux CLI, which reuses the same layout. Do not run these commands in a cluster that already has Flux: it would switch to this repository and delete what it deployed from its current one.
 
 ```sh
 flux bootstrap git --url=ssh://git@github.com/acme/gitops-uat.git --branch=main --path=clusters/uat

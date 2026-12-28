@@ -93,7 +93,7 @@ func (r *renderer) bootstrapDocs(b *strings.Builder, l layout) {
 	switch cfg.Output.Tool {
 	case config.ToolArgoCD:
 		fmt.Fprintf(b, "Push this directory to `%s` (branch `%s`), then either run\n\n", l.repoURL, cfg.Output.Repo.Revision)
-		fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor do the same by hand:\n\n", env)
+		fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor do the same by hand. If the cluster already has Argo CD, add the repository and the settings in `argocd/bootstrap/*-cm.yaml` to it instead of installing it, then apply `root.yaml`.\n\n", env)
 		fmt.Fprintf(b, "```sh\nkubectl apply --server-side -k %s\n", "./argocd/bootstrap")
 		fmt.Fprintf(b, "kubectl -n %s rollout status deploy/argocd-repo-server deploy/argocd-server\n", cfg.Output.ArgoCD.Namespace)
 		b.WriteString("# private repositories: argocd repo add <url> --username ... --password ...\n")
@@ -103,7 +103,7 @@ func (r *renderer) bootstrapDocs(b *strings.Builder, l layout) {
 		}
 	case config.ToolFlux:
 		fmt.Fprintf(b, "Push this directory to `%s` (branch `%s`), then either run\n\n", l.repoURL, cfg.Output.Repo.Revision)
-		fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor use the Flux CLI, which reuses the same layout:\n\n", env)
+		fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor use the Flux CLI, which reuses the same layout. Do not run these commands in a cluster that already has Flux: it would switch to this repository and delete what it deployed from its current one.\n\n", env)
 		fmt.Fprintf(b, "```sh\nflux bootstrap git --url=%s --branch=%s --path=%s\n```\n", FluxURL(l.repoURL), cfg.Output.Repo.Revision, r.repoPath(path.Join("clusters", env)))
 		if r.usesSOPS() {
 			fmt.Fprintf(b, "\nSecrets are SOPS-encrypted. Create the decryption key in the cluster before the first sync:\n\n```sh\nkubectl -n %s create secret generic %s --from-file=age.agekey=<your age key file>\n```\n", cfg.Output.Flux.Namespace, cfg.Secrets.SOPS.DecryptionSecret)

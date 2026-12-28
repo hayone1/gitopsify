@@ -57,6 +57,10 @@ Flux HelmReleases continue to use the records, so `adopt` does not change them.
 
 ## 4. Bootstrap and verify
 
+If the cluster already has Argo CD or Flux, read
+[Clusters that already have Argo CD or Flux](gitops-tools.md#clusters-that-already-have-argo-cd-or-flux)
+first.
+
 Save the pod UIDs, run `bootstrap`, and compare the UIDs afterwards:
 
 ```sh
@@ -75,9 +79,14 @@ when Argo CD adds its tracking annotation, even though nothing is rolled out.
 
 ## 5. Turn on pruning
 
-When the apps have synced without problems for a while, remove `--adopt` (or
-`adopt.enabled: true` in `gitopsify.yaml`) and generate the repository again. Argo CD
-pruning is then on by default (`output.argocd.prune`). Review the diff and push.
+For Argo CD, `--adopt` turns automated pruning off. When the apps have synced without
+problems for a while, set `prune: true` in the files in `argocd/<env>/apps/`, review the
+change and push it. For Flux, pruning is already on.
+
+Do not generate the repository again for this. Objects that Argo CD or Flux manages are
+skipped by default, so `generate` would remove the apps from the repository, and the GitOps
+tool could then delete them from the cluster. See
+[Clusters that Argo CD or Flux already manage](scheduled-sync.md#clusters-that-argo-cd-or-flux-already-manage).
 
 From then on, deleting a file from Git deletes the object from the cluster.
 
