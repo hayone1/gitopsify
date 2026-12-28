@@ -111,9 +111,11 @@ Pruning deletes objects that are in the cluster but not in Git, so first check t
 nothing important is missing from Git. Use the "orphaned resources" view of Argo CD or
 `gitopsify scan` for this.
 
-Then remove `--adopt` (or `adopt.enabled: true`) and generate again. Argo CD pruning is
-then on by default. `output.argocd.prune: true` is rejected while adopt is enabled.
-Review the `diff` and push.
+Then set `prune: true` in the files in `argocd/<env>/apps/`, review the change and push.
+Flux already prunes.
+
+Don't run `generate` again to do this. It skips objects that Argo CD or Flux manages, so it
+would remove the apps from the repository, and the GitOps tool could then delete them.
 
 ## Rollback
 
