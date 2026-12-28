@@ -121,13 +121,15 @@ synced for `--wait`, so check in Argo CD that they are refreshed afterwards.
 ### Clusters that already have Argo CD or Flux
 
 `bootstrap` fails without changing the cluster if it has an Argo CD or Flux that
-`bootstrap` did not install.
+`bootstrap` did not install. The exception is a Flux that already syncs the generated
+repository.
 
 To use an existing Argo CD:
 
 1. Add the generated repository to it.
 2. If its `argocd-cm` or `argocd-cmd-params-cm` is missing settings from
-   `argocd/bootstrap/`, add them. The order of the apps depends on them.
+   `argocd/bootstrap/`, add them. The order of the apps depends on them. After you change
+   `argocd-cmd-params-cm`, restart the `argocd-applicationset-controller` Deployment.
 3. Apply `argocd/<env>/root.yaml`. If Argo CD is not in the namespace `argocd`, set
    `output.argocd.namespace` before you generate.
 
@@ -141,7 +143,9 @@ Until this is supported, you can generate plain manifests with
 `--tool none --helm-mode manifests`, copy the apps to the repository that Flux syncs, and
 add a Flux `Kustomization` for each of them. Flux cannot build the Helm apps that
 `--tool none` generates in the other Helm modes. In this mode, Helm apps are no longer
-Helm releases, and you have to set the order of the apps yourself.
+Helm releases, and you have to set the order of the apps yourself. For Secrets that are
+encrypted with SOPS, add `spec.decryption` to the Kustomizations and create the Secret with
+the key.
 
 `--replace-existing` installs over an Argo CD or Flux in the same namespace, for example
 one that you installed with the `kubectl` commands in the generated README. If that Flux

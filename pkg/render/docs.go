@@ -93,7 +93,7 @@ func (r *renderer) bootstrapDocs(b *strings.Builder, l layout) {
 	switch cfg.Output.Tool {
 	case config.ToolArgoCD:
 		fmt.Fprintf(b, "Push this directory to `%s` (branch `%s`), then either run\n\n", l.repoURL, cfg.Output.Repo.Revision)
-		fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor do the same by hand. If the cluster already has Argo CD, only add the repository to it and apply `root.yaml`.\n\n", env)
+		fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor do the same by hand. If the cluster already has Argo CD, add the repository and the settings in `argocd/bootstrap/*-cm.yaml` to it instead of installing it, then apply `root.yaml`.\n\n", env)
 		fmt.Fprintf(b, "```sh\nkubectl apply --server-side -k %s\n", "./argocd/bootstrap")
 		fmt.Fprintf(b, "kubectl -n %s rollout status deploy/argocd-repo-server deploy/argocd-server\n", cfg.Output.ArgoCD.Namespace)
 		b.WriteString("# private repositories: argocd repo add <url> --username ... --password ...\n")

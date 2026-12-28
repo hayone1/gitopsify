@@ -36,8 +36,8 @@ func (e *ExistingInstallError) Error() string {
 	return e.Found + "; nothing was changed in the cluster"
 }
 
-// CheckExisting fails with an ExistingInstallError when bootstrapping would overwrite an installation that
-// isn't gitopsify's. For Flux that is more than an unwanted update: its root
+// CheckExisting fails with an ExistingInstallError when bootstrapping would
+// overwrite an installation that isn't gitopsify's. For Flux that is more than an unwanted update: its root
 // objects have the names that "flux bootstrap" uses, so the cluster would
 // change to the generated repository and prune what the other one deployed.
 func CheckExisting(ctx context.Context, o Options) error {
@@ -46,6 +46,7 @@ func CheckExisting(ctx context.Context, o Options) error {
 		return err
 	}
 	tool, namespace := o.Config.Output.Tool, o.Config.Output.ArgoCD.Namespace
+	connected := false // the cluster's Flux already syncs this repository
 	if tool == config.ToolFlux {
 		namespace = o.Config.Output.Flux.Namespace
 		same, found, err := fluxRoot(ctx, o, root)
@@ -55,9 +56,7 @@ func CheckExisting(ctx context.Context, o Options) error {
 		if found != "" && !o.ReplaceExisting {
 			return &ExistingInstallError{Tool: tool, Found: found}
 		}
-		if same {
-			return nil
-		}
+		connected = same
 	}
 	list, err := o.Client.Kubernetes.AppsV1().Deployments(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
 	if err != nil {
@@ -65,7 +64,7 @@ func CheckExisting(ctx context.Context, o Options) error {
 	}
 	for i := range list.Items {
 		d := &list.Items[i]
-		if !installs(tool, d) || (d.Namespace == namespace && (o.ReplaceExisting || appliedByGitopsify(d))) {
+		if !installs(tool, d) || (d.Namespace == namespace && (o.ReplaceExisting || connected || appliedByGitopsify(d))) {
 			continue
 		}
 		name := "Argo CD"
@@ -147,6 +146,15 @@ func fluxRoot(ctx context.Context, o Options, file string) (same bool, found str
 				continue
 			}
 		}
+		if want.GetKind() == "Kustomization" {
+			hasSource, _, _ := unstructured.NestedStringMap(live.Object, "spec", "sourceRef")
+			wantsSource, _, _ := unstructured.NestedStringMap(want.Object, "spec", "sourceRef")
+			if hasSource["kind"] != wantsSource["kind"] || hasSource["name"] != wantsSource["name"] ||
+				(hasSource["namespace"] != "" && hasSource["namespace"] != want.GetNamespace()) {
+				return false, fmt.Sprintf("the Kustomization %s/%s in the cluster already syncs the %s %s",
+					want.GetNamespace(), want.GetName(), hasSource["kind"], hasSource["name"]), nil
+			}
+		}
 		if has != wants {
 			return false, fmt.Sprintf("the %s %s/%s in the cluster already syncs %s, and the generated one syncs %s",
 				want.GetKind(), want.GetNamespace(), want.GetName(), has, wants), nil
@@ -157,14 +165,18 @@ func fluxRoot(ctx context.Context, o Options, file string) (same bool, found str
 }
 
 // sameRepo reports whether two URLs differ only in how the repository is
-// reached: https or ssh, with or without a user and ".git".
+// reached: https or ssh, with or without a user and ".git". Ports only say
+// something about the server when both use the same scheme.
 func sameRepo(a, b string) bool {
-	normalize := func(raw string) string {
-		u, err := url.Parse(raw)
-		if err != nil || u.Host == "" {
-			return raw
-		}
-		return strings.ToLower(u.Hostname()) + "/" + strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+	if a == b {
+		return true
 	}
-	return normalize(a) == normalize(b)
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
+		return false
+	}
+	repo := func(u *url.URL) string { return strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git") }
+	return strings.EqualFold(ua.Hostname(), ub.Hostname()) && repo(ua) == repo(ub) &&
+		(ua.Scheme != ub.Scheme || ua.Port() == ub.Port())
 }

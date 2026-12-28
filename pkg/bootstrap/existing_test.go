@@ -36,7 +36,7 @@ func TestCheckExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	// roots returns the generated root objects with one field changed.
-	roots := func(kind, field, value string) []runtime.Object {
+	roots := func(kind, field string, value any) []runtime.Object {
 		var out []runtime.Object
 		for _, u := range helm.ManifestObjects(string(data)) {
 			if u.GetKind() == kind {
@@ -81,6 +81,8 @@ func TestCheckExisting(t *testing.T) {
 		{"another branch, another Flux", config.ToolFlux, controller("flux-system", "kustomize-controller", "flux", nil), branch("other"), "Flux in namespace flux-system"},
 		{"same repository over https", config.ToolFlux, controller("flux-system", "kustomize-controller", kube.FieldManager, nil), roots("GitRepository", "url", "https://github.com/acme/gitops-uat"), ""},
 		{"only some Flux controllers", config.ToolFlux, controller("flux-system", "helm-controller", "helm", part("flux", "helm-controller")), nil, "Flux in namespace flux-system"},
+		{"same repository, Flux in another namespace", config.ToolFlux, controller("fluxcd", "kustomize-controller", "flux", nil), roots("", "", ""), "Flux in namespace fluxcd"},
+		{"another source", config.ToolFlux, controller("flux-system", "kustomize-controller", kube.FieldManager, nil), roots("Kustomization", "sourceRef", map[string]any{"kind": "GitRepository", "name": "fleet"}), "already syncs the GitRepository fleet"},
 		{"another path", config.ToolFlux, controller("flux-system", "kustomize-controller", kube.FieldManager, nil), roots("Kustomization", "path", "./clusters/prod"), "already syncs ./clusters/prod"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -111,5 +113,22 @@ func TestCheckExisting(t *testing.T) {
 				t.Errorf("with ReplaceExisting: err = %v", err)
 			}
 		})
+	}
+}
+
+func TestSameRepo(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"https://github.com/acme/gitops", "ssh://git@github.com/acme/gitops.git", true},
+		{"https://git.acme.io:8443/acme/gitops", "ssh://git@git.acme.io:2222/acme/gitops.git", true},
+		{"https://git.acme.io:8443/acme/gitops", "https://git.acme.io:9443/acme/gitops", false},
+		{"https://github.com/acme/gitops", "https://github.com/acme/fleet", false},
+		{"https://github.com/acme/gitops", "https://gitlab.com/acme/gitops", false},
+	} {
+		if got := sameRepo(c.a, c.b); got != c.want {
+			t.Errorf("sameRepo(%s, %s) = %v", c.a, c.b, got)
+		}
 	}
 }
