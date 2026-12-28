@@ -118,7 +118,7 @@ Use an up-to-date copy of the repository: `bootstrap` installs the version in th
 even if the cluster has a newer one. Apps that were synced before the update count as
 synced for `--wait`, so check in Argo CD that they are refreshed afterwards.
 
-If you already run Argo CD or Flux that `bootstrap` did not install, do not use it. Add the
+Do not use `bootstrap` if you already run an Argo CD or Flux that it did not install. Add the
 repository to your installation and apply `argocd/<env>/root.yaml`, or the
 `clusters/<env>/flux-system/gotk-sync.yaml` objects, yourself.
 

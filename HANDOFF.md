@@ -35,6 +35,9 @@ After a `generate` with flags only, `check`, `diff` and `bootstrap` need
 `-c <output>/gitopsify.yaml`. That file has no kubeconfig paths or tokens on purpose
 (`accessNote` in internal/cli/generate.go asks for them).
 
+Open Dependabot alert (low): `node-forge` 1.4.5 in `ui/pnpm-lock.yaml`, fixed in 1.5.0.
+Dependabot's own update failed on 2026-12-28. Update it before the final v0.3.0.
+
 **Before the final v0.3.0:**
 1. Let a few people run the rc on real clusters (issue form "Feedback"); fix what they find.
 2. Package managers (docs/development.md, "Package managers"): Homebrew
