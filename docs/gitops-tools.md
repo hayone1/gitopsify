@@ -78,7 +78,8 @@ dependencies and on the apps of the previous wave. Apps that others depend on ha
 If the repository of a chart is unknown, the chart is stored in `apps/<app>/charts/`. Flux only
 upgrades the release when the version in `Chart.yaml` changes. `generate` adds a suffix to the
 version when the files of the chart have changed. If you edit the chart by hand, increase the
-version yourself.
+version yourself. If `generate` keeps your `Chart.yaml` (`output.merge`), do the same when it
+changes other files of the chart.
 
 Helm values are stored in ConfigMaps that are generated from `values.yaml`. Each
 environment can have an additional overlay.

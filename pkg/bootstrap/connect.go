@@ -252,7 +252,7 @@ func managedElsewhere(ctx context.Context, o Options, objs []*unstructured.Unstr
 			l := live.GetLabels()
 			by := ""
 			if ns, name := l["kustomize.toolkit.fluxcd.io/namespace"], l["kustomize.toolkit.fluxcd.io/name"]; name != "" &&
-				(ns != f.Namespace || !apps[name]) && !staleOwn(gctx, o, ns, name) {
+				(ns != f.Namespace || !apps[name]) && !abandoned(gctx, o, ns, name) {
 				by = "Kustomization " + ns + "/" + name
 			}
 			if ns, name := l["helm.toolkit.fluxcd.io/namespace"], l["helm.toolkit.fluxcd.io/name"]; name != "" && !ours[ns+"/"+name] {
@@ -285,16 +285,17 @@ func managedElsewhere(ctx context.Context, o Options, objs []*unstructured.Unstr
 	return slices.Sorted(maps.Keys(found)), nil
 }
 
-// staleOwn reports whether a Kustomization belongs to an earlier version of
-// this repository: its objects moved to another app.
-func staleOwn(ctx context.Context, o Options, ns, name string) bool {
+// abandoned reports whether nobody else deploys the objects with a
+// Kustomization's labels: it no longer exists, and left the labels behind, or it
+// is one of this repository's, from before the objects moved to another app.
+func abandoned(ctx context.Context, o Options, ns, name string) bool {
 	f := o.Config.Output.Flux
-	if ns != f.Namespace {
-		return false
-	}
 	live, err := o.Client.Dynamic.Resource(schema.GroupVersionResource{Group: "kustomize.toolkit.fluxcd.io", Version: "v1", Resource: "kustomizations"}).
 		Namespace(ns).Get(ctx, name, metav1.GetOptions{})
-	return err == nil && live.GetLabels()["kustomize.toolkit.fluxcd.io/name"] == f.Name
+	if err != nil {
+		return apierrors.IsNotFound(err)
+	}
+	return ns == f.Namespace && live.GetLabels()["kustomize.toolkit.fluxcd.io/name"] == f.Name
 }
 
 // helmReleaseKey is the storage namespace and name of the Helm release that a

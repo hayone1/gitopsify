@@ -83,11 +83,15 @@ func TestCheckConnect(t *testing.T) {
 		{name: "a shard", flux: append(flux("flux-system"), shard), served: all},
 		{name: "own namespace only, with Helm apps", flux: flux("flux-system", "--watch-all-namespaces=false"), served: all, want: "would ignore HelmRelease"},
 		{name: "another Kustomization deploys an object", flux: flux("flux-system"), served: all, live: []runtime.Object{
-			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"})}, want: "ConfigMap shop/web-config (Kustomization flux-system/shop)"},
+			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}), kustomization("shop", "flux-system", "./shop")}, want: "ConfigMap shop/web-config (Kustomization flux-system/shop)"},
 		{name: "deployed by an earlier bootstrap", flux: flux("flux-system"), served: all, live: []runtime.Object{
 			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "gitopsify-shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"})}},
 		{name: "deployed by a repository with a longer name", flux: flux("flux-system"), served: all, live: []runtime.Object{
-			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "gitopsify-b-shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"})}, want: "Kustomization flux-system/gitopsify-b-shop"},
+			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "gitopsify-b-shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}), kustomization("gitopsify-b-shop", "gitopsify-b", "./shop")}, want: "Kustomization flux-system/gitopsify-b-shop"},
+		{name: "labels of a Kustomization that is gone", flux: flux("flux-system"), served: all, live: []runtime.Object{
+			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "gone", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"})}},
+		{name: "moved from another app of this repository", flux: flux("flux-system"), served: all, live: []runtime.Object{
+			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "gitopsify-old", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}), kustomization("gitopsify-old", "gitopsify", "./old")}},
 		{name: "another HelmRelease of the release", flux: flux("flux-system"), served: all, live: []runtime.Object{fleetRelease}, want: "Helm release podinfo/podinfo (HelmRelease podinfo/fleet)"},
 		{name: "own namespace only", flux: flux("fluxcd", "--watch-all-namespaces=false"), served: all, want: "only watches its own namespace"},
 		{name: "no cross-namespace references", flux: flux("flux-system", "--no-cross-namespace-refs=true"), served: all, want: "references to other namespaces"},

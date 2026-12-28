@@ -60,7 +60,8 @@ func (t *Tree) chartVersions(root *os.Root, earlier map[string]bool) map[string]
 		case !sameVersion: // a new version of its own
 			continue
 		case same:
-			version = string(had[1])
+			out[meta] = old // with its quotes: 1.10 is a number without them
+			continue
 		case strings.Contains(version, "+"):
 			version += "." + chartVersionMark + sum(content)[:8]
 		default:

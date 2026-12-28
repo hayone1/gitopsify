@@ -12,7 +12,9 @@ func TestChartVersionFollowsItsFiles(t *testing.T) {
 	write := func(version string, files map[string]string) (string, int) {
 		t.Helper()
 		tree := NewTree()
-		tree.Add("chart/Chart.yaml", []byte("name: a\nversion: "+version+"\n"))
+		if err := tree.AddYAML("chart/Chart.yaml", map[string]any{"name": "a", "version": version}); err != nil {
+			t.Fatal(err)
+		}
 		for p, data := range files {
 			tree.Add("chart/"+p, []byte(data))
 		}
@@ -51,6 +53,14 @@ func TestChartVersionFollowsItsFiles(t *testing.T) {
 	}
 	if v, _ := write("0.2.0+build.1", one); v != "0.2.0+build.1" {
 		t.Errorf("new version with metadata: %s", v)
+	}
+	for range 2 { // YAML would read 1.10 as 1.1
+		if v, _ := write("1.10", one); v != `"1.10"` {
+			t.Errorf("two-part version: %s", v)
+		}
+	}
+	if v, _ := write("0.2.0+build.1", one); v != "0.2.0+build.1" {
+		t.Errorf("back to the version with metadata: %s", v)
 	}
 	if v, _ := write("0.2.0+build.1", two); !strings.HasPrefix(v, "0.2.0+build.1.gitopsify.") {
 		t.Errorf("changed with metadata: %s", v)
