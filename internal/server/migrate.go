@@ -468,14 +468,7 @@ func (s *Server) migrate(ctx context.Context, rc *runContext, cfg *config.Config
 			return fmt.Errorf("the repository has environment(s) %s that this migration doesn't list: their files would be deleted. List every environment in spec.environments", strings.Join(gone, ", "))
 		}
 	}
-	// The run's directory is a checkout of the repository: files there
-	// that gitopsify didn't write are overwritten, unless the migration's
-	// merge settings say otherwise.
-	wo := render.WriteOptions{Force: true}
-	if m := cfg.Output.Merge; m != nil {
-		wo.Edited, wo.Unmanaged, wo.Keep = m.Edited, m.Unmanaged, m.Keep
-	}
-	wr, err := res.Tree.Write(dir, wo)
+	wr, err := res.Tree.Write(dir, writeOptions(cfg))
 	if err != nil {
 		return err
 	}
@@ -765,4 +758,16 @@ func nonEmpty(dirs map[string]string) map[string]string {
 		}
 	}
 	return out
+}
+
+// writeOptions for a run's directory, a checkout of the repository: files there
+// that gitopsify didn't write are overwritten, unless the migration's merge
+// settings say otherwise. The guards of the output stay on, because nobody
+// here can confirm that no cluster syncs the repository.
+func writeOptions(cfg *config.Config) render.WriteOptions {
+	wo := render.WriteOptions{Force: true}
+	if m := cfg.Output.Merge; m != nil {
+		wo.Edited, wo.Unmanaged, wo.Keep = m.Edited, m.Unmanaged, m.Keep
+	}
+	return wo
 }

@@ -35,7 +35,7 @@ Push this directory to `https://github.com/acme/gitops.git` (branch `main`), the
 gitopsify bootstrap -c gitopsify.yaml --env uat
 ```
 
-or add the repository to the existing Flux by hand. Create the Secret `gitopsify` in the namespace `flux-system` with the credentials of the repository (`flux create secret git`), then apply the root objects, or commit them to the repository that Flux already syncs:
+or add the repository to the existing Flux by hand. Create the Secret `gitopsify` in the namespace `flux-system` with the credentials of the repository (`flux create secret git`), or without data if the repository is public, then apply the root objects, or commit them to the repository that Flux already syncs:
 
 ```sh
 kubectl apply -f ./clusters/uat/sync.yaml

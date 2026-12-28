@@ -21,6 +21,10 @@ func TestExistingFlux(t *testing.T) {
 	if f := c.Output.Flux; f.Name != "gitopsify" || f.SecretName != "gitopsify" || c.Secrets.SOPS.DecryptionSecret != "gitopsify-sops-keys" {
 		t.Errorf("names: %+v, %s", f, c.Secrets.SOPS.DecryptionSecret)
 	}
+	// A configuration that v0.3.0-rc.2 saved names the Secrets of the Flux it installs.
+	if c := flux(Flux{Install: &no, Namespace: "flux-system", SecretName: "flux-system"}); c.Output.Flux.SecretName != "gitopsify" {
+		t.Errorf("secretName = %s", c.Output.Flux.SecretName)
+	}
 	if c := flux(Flux{Install: &no, Name: "team-a"}); c.Output.Flux.SecretName != "team-a" || c.Secrets.SOPS.DecryptionSecret != "team-a-sops-keys" {
 		t.Errorf("names: %+v, %s", c.Output.Flux, c.Secrets.SOPS.DecryptionSecret)
 	}

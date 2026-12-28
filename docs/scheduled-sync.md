@@ -210,7 +210,8 @@ stops with an error.
 
 To capture manual changes in such a cluster, generate with `--include-managed`. gitopsify
 removes the tracking labels that Argo CD and Flux add, so the pull request only shows the
-manual changes.
+manual changes. This also exports the objects that other repositories deploy, so leave
+them out, for example with `--exclude-app` or `--exclude-namespace`.
 
 ### Manual changes in the repository
 

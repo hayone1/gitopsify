@@ -47,9 +47,14 @@ func (r *renderer) fluxEnv(l layout, env config.Environment) error {
 	if !f.Installs() {
 		file, rootPath, other = sync, path.Join(clusterDir, "apps"), gotkSync
 	}
-	r.tree.Protect(other, "it was generated with another output.flux.install (--existing-flux). "+
-		"If a cluster syncs this repository, changing it makes Flux delete the apps. Use another output directory and repository, "+
-		"or pass --force if no cluster syncs it yet")
+	r.tree.Guard(func(removed map[string]bool) error {
+		if !removed[other] {
+			return nil
+		}
+		return fmt.Errorf("%s was generated with another output.flux.install (--existing-flux). "+
+			"If a cluster syncs this repository, changing it makes Flux delete the apps. Use another output directory and repository, "+
+			"or pass --force if no cluster syncs it yet", other)
+	})
 
 	git := map[string]any{
 		"apiVersion": "source.toolkit.fluxcd.io/v1", "kind": "GitRepository",
@@ -218,8 +223,10 @@ func (r *renderer) fluxHelmApp(l layout, a *model.App) error {
 	switch {
 	case c.vendored:
 		spec["chart"] = map[string]any{"spec": map[string]any{
-			"chart":             "./" + r.repoPath(c.chartPath),
-			"reconcileStrategy": "Revision",
+			"chart": "./" + r.repoPath(c.chartPath),
+			// Revision adds the commit to the chart's version, which most charts
+			// put in a label: every commit would restart their pods.
+			"reconcileStrategy": "ChartVersion",
 			"sourceRef":         map[string]any{"kind": "GitRepository", "name": f.Name, "namespace": f.Namespace},
 		}}
 	case c.oci:

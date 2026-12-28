@@ -19,6 +19,9 @@ gitopsify generate --context prod --env prod=prod --tool argocd --adopt --repo-u
   the first sync does not remove fields that are owned by `kubectl apply` and other tools.
 - PVCs, PVs, Namespaces and CRDs are never pruned or deleted. You can change this list in
   `adopt.protectKinds`.
+- With Flux, objects have the annotation `kustomize.toolkit.fluxcd.io/ssa: Merge`, for the
+  same reason. Fields that you later remove from Git stay in the cluster until you also
+  remove this annotation.
 - Helm drift detection in Flux is set to `warn`.
 - Portability warnings are skipped, because the environment does not change.
 

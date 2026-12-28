@@ -6,12 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 
@@ -31,19 +29,14 @@ type Tree struct {
 	// environment): each gets the manifest of its files, so a checkout of
 	// that repository alone knows what an earlier run generated.
 	roots []string
-	// protected are files that stop Write if an earlier run generated them,
-	// with the reason.
-	protected map[string]string
+	// guards stop Write from removing files that a cluster still needs.
+	guards []func(removed map[string]bool) error
 }
 
-// Protect makes Write fail, without Force, if an earlier run generated p,
-// because writing this tree would break what that run deployed.
-func (t *Tree) Protect(p, why string) {
-	if t.protected == nil {
-		t.protected = map[string]string{}
-	}
-	t.protected[path.Clean(p)] = why
-}
+// Guard adds a check of what an earlier run generated, against what this tree
+// would remove. Write fails with the error it returns, unless
+// WriteOptions.IgnoreGuards is set.
+func (t *Tree) Guard(check func(removed map[string]bool) error) { t.guards = append(t.guards, check) }
 
 // NewTree returns an empty tree.
 func NewTree() *Tree { return &Tree{files: map[string][]byte{}} }
@@ -109,6 +102,9 @@ type WriteOptions struct {
 	// and overwrites files there that it didn't write unless Unmanaged
 	// says otherwise.
 	Force bool
+	// IgnoreGuards allows removing files whose objects a GitOps tool still
+	// deploys from the repository (Tree.Guard).
+	IgnoreGuards bool
 	// Edited is what happens to generated files changed by hand since
 	// gitopsify wrote them: MergeOverwrite (default), MergeKeep or
 	// MergeFail. Kept files are reported and stay as they are.
@@ -306,10 +302,18 @@ func (t *Tree) Write(dir string, o WriteOptions) (*WriteResult, error) {
 			}
 		}
 	}
-	if !o.Force && root != nil {
-		for _, p := range slices.Sorted(maps.Keys(t.protected)) {
-			if _, err := root.Stat(p); err == nil && st.files[p] {
-				return nil, fmt.Errorf("%s exists: %s", filepath.Join(dir, filepath.FromSlash(p)), t.protected[p])
+	if !o.IgnoreGuards && root != nil {
+		removed := map[string]bool{}
+		for p := range st.files {
+			if _, again := t.files[p]; !again {
+				if _, err := root.Stat(p); err == nil {
+					removed[p] = true
+				}
+			}
+		}
+		for _, check := range t.guards {
+			if err := check(removed); err != nil {
+				return nil, fmt.Errorf("%s: nothing written: %w", dir, err)
 			}
 		}
 	}

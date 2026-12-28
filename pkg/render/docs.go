@@ -108,7 +108,7 @@ func (r *renderer) bootstrapDocs(b *strings.Builder, l layout) {
 	case config.ToolFlux:
 		fmt.Fprintf(b, "Push this directory to `%s` (branch `%s`), then either run\n\n", l.repoURL, cfg.Output.Repo.Revision)
 		if f := cfg.Output.Flux; !f.Installs() {
-			fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor add the repository to the existing Flux by hand. Create the Secret `%s` in the namespace `%s` with the credentials of the repository (`flux create secret git`), then apply the root objects, or commit them to the repository that Flux already syncs:\n\n", env, f.SecretName, f.Namespace)
+			fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor add the repository to the existing Flux by hand. Create the Secret `%s` in the namespace `%s` with the credentials of the repository (`flux create secret git`), or without data if the repository is public, then apply the root objects, or commit them to the repository that Flux already syncs:\n\n", env, f.SecretName, f.Namespace)
 			fmt.Fprintf(b, "```sh\nkubectl apply -f %s\n```\n", "./"+path.Join("clusters", env, "sync.yaml"))
 		} else {
 			fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor use the Flux CLI, which reuses the same layout. Do not run these commands in a cluster that already has Flux: it would switch to this repository and delete what it deployed from its current one.\n\n", env)

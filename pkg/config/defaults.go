@@ -104,6 +104,9 @@ func (c *Config) Default() {
 
 func (c *Config) defaultSecrets() {
 	s := &c.Secrets
+	if !c.Output.Flux.Installs() && s.SOPS.DecryptionSecret == defaultSOPSKeys {
+		s.SOPS.DecryptionSecret = "" // as for output.flux.secretName
+	}
 	if s.Strategy == "" {
 		s.Strategy = SecretsSkip
 	}
@@ -111,10 +114,10 @@ func (c *Config) defaultSecrets() {
 		s.SOPS.EncryptedRegex = "^(data|stringData)$"
 	}
 	if s.SOPS.DecryptionSecret == "" {
-		s.SOPS.DecryptionSecret = "sops-keys"
+		s.SOPS.DecryptionSecret = defaultSOPSKeys
 		if f := c.Output.Flux; !f.Installs() {
 			// Not the key of the Flux that is already there.
-			s.SOPS.DecryptionSecret = f.nameOrDefault() + "-sops-keys"
+			s.SOPS.DecryptionSecret = f.nameOrDefault() + "-" + defaultSOPSKeys
 		}
 		c.derived.fluxDecryption = true
 	}
@@ -214,6 +217,11 @@ func (c *Config) defaultOutput() {
 		f.Name = f.nameOrDefault()
 		c.derived.fluxName = true
 	}
+	if !f.Installs() && f.SecretName == fluxSystem {
+		// Configurations that were saved with a Flux to install have this
+		// default. In an existing Flux it holds somebody else's credentials.
+		f.SecretName = ""
+	}
 	if f.SecretName == "" {
 		f.SecretName = f.Name
 		c.derived.fluxSecret = true
@@ -223,6 +231,10 @@ func (c *Config) defaultOutput() {
 // fluxSystem is the namespace of Flux's install manifests, and the name of its
 // root objects.
 const fluxSystem = "flux-system"
+
+// defaultSOPSKeys is the decryption key's Secret of a Flux that gitopsify
+// installs.
+const defaultSOPSKeys = "sops-keys"
 
 func (f Flux) nameOrDefault() string {
 	switch {

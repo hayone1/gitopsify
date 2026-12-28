@@ -376,7 +376,7 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 	if connect {
 		question = fmt.Sprintf("Add %s to the Flux in %s?", repoURLOf(cfg, env), c.Context)
 	}
-	if err := checkInstall(cmd.Context(), c, cfg, env, b); err != nil {
+	if err := checkInstall(cmd.Context(), c, cfg, env, b, u.Warn); err != nil {
 		return err
 	}
 	if !b.yes {
@@ -430,9 +430,9 @@ const existingDocs = "https://github.com/hayone1/gitopsify/blob/main/docs/gitops
 
 // checkInstall fails if the cluster has an Argo CD or Flux that a bootstrap
 // would overwrite.
-func checkInstall(ctx context.Context, c *kube.Client, cfg *config.Config, env *config.Environment, b bootstrapFlags) error {
+func checkInstall(ctx context.Context, c *kube.Client, cfg *config.Config, env *config.Environment, b bootstrapFlags, warn func(string, ...any)) error {
 	return existingInstallHelp(bootstrap.CheckExisting(ctx, bootstrap.Options{
-		Config: cfg, Env: env, Client: c, Dir: envDir(cfg, env.Name), ReplaceExisting: b.replace,
+		Config: cfg, Env: env, Client: c, Dir: envDir(cfg, env.Name), ReplaceExisting: b.replace, Log: warn,
 	}), env.Name)
 }
 

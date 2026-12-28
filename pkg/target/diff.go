@@ -154,6 +154,11 @@ func normalizeForDiff(u *unstructured.Unstructured) map[string]any {
 		unstructured.RemoveNestedField(c.Object, "metadata", f)
 	}
 	delete(c.Object, "status")
+	// Only tells Flux how to apply the object (generate --adopt).
+	if ann := c.GetAnnotations(); ann["kustomize.toolkit.fluxcd.io/ssa"] != "" {
+		delete(ann, "kustomize.toolkit.fluxcd.io/ssa")
+		c.SetAnnotations(ann)
+	}
 	return c.Object
 }
 

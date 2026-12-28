@@ -138,9 +138,12 @@ if want artifacthub; then
   pass "Artifact Hub resolves published charts, vendoring keeps the rest"
 fi
 
+new_src() {
+  kind create cluster --name "$src" --wait 180s ${NODE_IMAGE:+--image "$NODE_IMAGE"}
+  "$here/setup-source.sh" "kind-$src"
+}
 log "source cluster"
-kind create cluster --name "$src" --wait 180s ${NODE_IMAGE:+--image "$NODE_IMAGE"}
-"$here/setup-source.sh" "kind-$src"
+new_src
 g scan --context "kind-$src" --format json > "$work/scan.json"
 baseline=$(apps_of "$work/scan.json")
 echo "apps: $baseline"
@@ -237,8 +240,7 @@ new_repo() {
 }
 
 # fleet <cluster> <flux|argocd> sets up a repository that belongs to someone
-# else, which deploys team/legacy. Its app is called "cluster", like one of
-# gitopsify's.
+# else, which deploys team/legacy.
 fleet() {
   local url dir="$work/fleet-$2"
   url=$(new_repo "fleet-$2")
@@ -272,7 +274,7 @@ spec: {interval: 1m, path: ./clusters/prod, prune: true, sourceRef: {kind: GitRe
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
-metadata: {name: cluster, namespace: flux-system}
+metadata: {name: legacy, namespace: flux-system}
 spec: {interval: 1m, path: ./apps/cluster, prune: true, sourceRef: {kind: GitRepository, name: flux-system}}
 EOF
   else
@@ -528,6 +530,12 @@ if want existing-flux; then
     --repo-url "$url" --secrets local -o existing-flux --push)
   kubectl --context "kind-$dst" create namespace shop
   kubectl --context "kind-$dst" apply -f "$work/existing-flux/.secrets/shop/web-db.yaml"
+  # An object that the other repository also deploys stops the bootstrap.
+  kubectl --context "kind-$dst" -n shop create configmap web-config
+  kubectl --context "kind-$dst" -n shop label configmap web-config kustomize.toolkit.fluxcd.io/name=legacy kustomize.toolkit.fluxcd.io/namespace=flux-system
+  refused existing-flux "ConfigMap shop/web-config (Kustomization flux-system/legacy)"
+  [[ -z $(kubectl --context "kind-$dst" -n flux-system get gitrepository gitopsify --ignore-not-found) ]] || fail "bootstrap changed the cluster"
+  kubectl --context "kind-$dst" -n shop delete configmap web-config
   controllers() { kubectl --context "kind-$dst" -n flux-system get deploy -o json | jq -c '[.items[] | [.metadata.name, .metadata.generation]]'; }
   before=$(controllers)
   (cd "$work" && g bootstrap -o existing-flux --yes --wait --wait-timeout 20m) || fail "bootstrap --wait"
@@ -535,7 +543,7 @@ if want existing-flux; then
   sleep 130 # two more reconciliations of the other repository
   [[ $(legacy "$dst") == "$uid" ]] || fail "the other repository's Deployment was replaced"
   [[ $(kubectl --context "kind-$dst" -n flux-system get gitrepository flux-system -o jsonpath='{.spec.url}') == */fleet-flux.git ]] || fail "the existing GitRepository changed"
-  [[ $(kubectl --context "kind-$dst" -n flux-system get kustomization cluster -o jsonpath='{.spec.path}') == ./apps/cluster ]] || fail "the existing Kustomization changed"
+  [[ $(kubectl --context "kind-$dst" -n flux-system get kustomization legacy -o jsonpath='{.spec.path}') == ./apps/cluster ]] || fail "the existing Kustomization changed"
   kubectl --context "kind-$dst" -n flux-system wait --for=condition=Ready kustomization --all --timeout=300s
   [[ $(controllers) == "$before" ]] || fail "bootstrap changed the Flux controllers"
   pass "existing Flux: every app ready, the other repository untouched"
@@ -587,6 +595,10 @@ if want takeover-flux; then
   if (cd "$work" && g generate -c takeover-flux/gitopsify.yaml -o takeover-flux) > "$work/again.log" 2>&1; then fail "generate removed the apps"; fi
   grep -q -e "--include-managed" "$work/again.log" || fail "unexpected error: $(cat "$work/again.log")"
   pass "takeover with Flux: no pod restarted except the drifted podinfo release"
+  if want takeover; then
+    kind delete cluster --name "$src"
+    new_src
+  fi
 fi
 
 if want takeover; then

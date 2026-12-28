@@ -47,7 +47,10 @@ func CheckExisting(ctx context.Context, o Options) error {
 		return err
 	}
 	if o.Config.Output.Tool == config.ToolFlux && !o.Config.Output.Flux.Installs() {
-		_, err := checkConnect(ctx, o, root)
+		warnings, err := checkConnect(ctx, o, root)
+		for _, w := range warnings {
+			o.log("%s", w)
+		}
 		return err
 	}
 	tool, namespace := o.Config.Output.Tool, o.Config.Output.ArgoCD.Namespace

@@ -524,6 +524,11 @@ func (o *options) apply(fs *pflag.FlagSet, cfg *config.Config) error {
 	if set("flux-version") {
 		out.Flux.Version = o.fluxVersion
 	}
+	for _, f := range []string{"existing-flux", "flux-name", "flux-namespace"} {
+		if set(f) && out.Tool != config.ToolFlux {
+			return fmt.Errorf("--%s needs --tool flux", f)
+		}
+	}
 	if set("existing-flux") {
 		v := !o.fluxExists
 		out.Flux.Install = &v

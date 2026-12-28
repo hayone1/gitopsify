@@ -71,7 +71,9 @@ func Run(ctx context.Context, o Options) error {
 		o.Timeout = 15 * time.Minute
 	}
 	if o.Config.Output.Tool != config.ToolNone {
-		if err := CheckExisting(ctx, o); err != nil {
+		quiet := o
+		quiet.Log = nil // callers that check first have shown the warnings
+		if err := CheckExisting(ctx, quiet); err != nil {
 			return err
 		}
 	}

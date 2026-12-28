@@ -57,6 +57,10 @@ releases can contain breaking changes. These are listed under "Changed".
 - `generate` fails if it would remove apps from the repository because Argo CD or Flux
   already deploys them from it, for example after a takeover. Use `--include-managed` to
   export them again.
+- Flux upgrades charts that are stored in the repository when their version changes.
+  Previously every commit restarted their pods.
+- With `--adopt`, Flux keeps fields that are not in Git. Previously the first sync scaled
+  autoscaled Deployments down for a short time.
 - Overlays are now strategic merge patches. Items removed from a list for one
   environment stay removed.
 - gitopsify no longer regenerates an output directory from a different cluster
