@@ -38,9 +38,10 @@ func (e *ExistingInstallError) Error() string {
 }
 
 // CheckExisting fails with an ExistingInstallError when bootstrapping would
-// overwrite an installation that isn't gitopsify's. For Flux that is more than an unwanted update: its root
-// objects have the names that "flux bootstrap" uses, so the cluster would
-// change to the generated repository and prune what the other one deployed.
+// overwrite an installation that isn't gitopsify's. For Flux that is more
+// than an unwanted update: its root objects have the names that "flux
+// bootstrap" uses, so the cluster would change to the generated repository and
+// prune what the other one deployed.
 func CheckExisting(ctx context.Context, o Options) error {
 	root, err := rootFile(o)
 	if err != nil {

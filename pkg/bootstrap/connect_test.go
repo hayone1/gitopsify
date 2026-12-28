@@ -38,7 +38,7 @@ func TestCheckConnect(t *testing.T) {
 	}
 	kustomization := func(name, owner, path string) runtime.Object {
 		u := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
-			"metadata": map[string]any{"name": name, "namespace": "flux-system"}, "spec": map[string]any{"path": path}}}
+			"metadata": map[string]any{"name": name, "namespace": "flux-system"}, "spec": map[string]any{"path": path, "sourceRef": map[string]any{"kind": "GitRepository", "name": "gitopsify"}}}}
 		if owner != "" {
 			u.SetLabels(map[string]string{"kustomize.toolkit.fluxcd.io/name": owner})
 		}
