@@ -205,7 +205,8 @@ to everything you migrate, and watch the job's warnings.
 ### Clusters that Argo CD or Flux already manage
 
 Objects that are managed by Argo CD or Flux are skipped by default
-(`already-gitops-managed`). After a takeover, this would empty the repository.
+(`already-gitops-managed`). After a takeover, this would empty the repository, so `generate`
+stops with an error.
 
 To capture manual changes in such a cluster, generate with `--include-managed`. gitopsify
 removes the tracking labels that Argo CD and Flux add, so the pull request only shows the

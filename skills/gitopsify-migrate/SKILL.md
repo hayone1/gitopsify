@@ -184,12 +184,11 @@ gitopsify bootstrap --env uat --ssh-key deploy-key --known-hosts known_hosts --w
 If the target already runs Argo CD, don't install a second one. Add the repository to
 the existing installation. After the person agrees, apply only `argocd/<env>/root.yaml`.
 
-If the target already runs Flux, don't apply `clusters/<env>/flux-system`. Its objects have
-the same names as those of `flux bootstrap`, so Flux would switch to the new repository
-and delete what it deployed from the old one. gitopsify can't add its apps to
-an existing Flux yet. Tell the person, and see
-https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux
-for the alternatives.
+If the target already runs Flux, generate with `--existing-flux` into a new output
+directory and repository, then run `bootstrap`. It only adds the repository to that Flux.
+Pass `--flux-namespace` if Flux is not in `flux-system`. Never apply
+`clusters/<env>/flux-system` to such a cluster: Flux would switch to the new repository and
+delete what it deployed from the old one.
 
 `bootstrap` fails if it finds such an installation. Never pass `--replace-existing`
 unless the person asks for it and knows that it replaces the installation.

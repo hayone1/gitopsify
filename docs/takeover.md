@@ -84,8 +84,8 @@ problems for a while, set `prune: true` in the files in `argocd/<env>/apps/`, re
 change and push it. For Flux, pruning is already on.
 
 Do not generate the repository again for this. Objects that Argo CD or Flux manages are
-skipped by default, so `generate` would remove the apps from the repository, and the GitOps
-tool could then delete them from the cluster. See
+skipped by default, so the apps would be missing from the output. `generate` stops with an
+error if it would remove them. See
 [Clusters that Argo CD or Flux already manage](scheduled-sync.md#clusters-that-argo-cd-or-flux-already-manage).
 
 From then on, deleting a file from Git deletes the object from the cluster.

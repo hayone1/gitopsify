@@ -196,10 +196,8 @@ volumes, use [pv-migrate](https://github.com/utkuozdemir/pv-migrate),
 [Velero](https://velero.io). For images, use your registry's replication.
 
 Objects that are already managed by Argo CD, Flux or Config Sync are skipped by
-default.
-
-The generated repository can be added to an existing Argo CD, but not yet to an
-[existing Flux](docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux).
+default. The generated apps can be added to an
+[existing Argo CD or Flux](docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux).
 
 ## Contributing
 

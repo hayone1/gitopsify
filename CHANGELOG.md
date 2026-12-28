@@ -22,6 +22,9 @@ releases can contain breaking changes. These are listed under "Changed".
   or cause an error.
 - `adopt.existing` (`--existing`) to skip objects that another tool already manages
   in the target cluster.
+- `output.flux.install: false` (`--existing-flux`) to add the generated apps to a Flux that
+  the cluster already has. `bootstrap` then only adds the repository
+  ([docs](https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux)).
 - OpenTelemetry traces, metrics and logs. Disabled by default.
 - Build attestations for archives, packages, the image and the Helm chart, and SBOMs
   for archives and packages.
@@ -51,6 +54,9 @@ releases can contain breaking changes. These are listed under "Changed".
   Earlier versions replaced the existing installation. With Flux, that could also delete
   what it had deployed
   ([docs](https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux)).
+- `generate` fails if it would remove apps from the repository because Argo CD or Flux
+  already deploys them from it, for example after a takeover. Use `--include-managed` to
+  export them again.
 - Overlays are now strategic merge patches. Items removed from a list for one
   environment stay removed.
 - gitopsify no longer regenerates an output directory from a different cluster

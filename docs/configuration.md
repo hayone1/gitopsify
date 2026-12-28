@@ -145,7 +145,7 @@ spec:
       gcpKms: []
       azureKv: []
       encryptedRegex: ^(data|stringData)$
-      decryptionSecret: sops-keys    # Flux decryption Secret name
+      decryptionSecret: sops-keys    # Flux decryption Secret name; <name>-sops-keys with flux.install: false
     sealedSecrets:
       certFile: ""          # default: fetched from each environment's cluster (--sealed-secrets-cert)
       controllerNamespace: kube-system
@@ -180,11 +180,14 @@ spec:
       selfHeal: true
       serverSideApply: true
     flux:
-      namespace: flux-system
+      install: true         # false: add the apps to the Flux in the cluster (--existing-flux)
+      name: flux-system     # GitRepository and root Kustomization; with install: false the
+                            # default is gitopsify, also as a prefix of the apps (--flux-name)
+      namespace: flux-system  # another one needs install: false     (--flux-namespace)
       interval: 10m
       version: v2.10.2      #                                          (--flux-version)
       prune: true
-      secretName: flux-system   # Git credentials of the GitRepository
+      secretName: flux-system   # Git credentials of the GitRepository; default: name
     merge:                  # files already in the output directory
       edited: overwrite     # generated files changed by hand: overwrite | keep | fail (--edited)
       unmanaged: fail       # files gitopsify didn't write, where it writes: fail | overwrite | keep (--unmanaged; --force: overwrite)

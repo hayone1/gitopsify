@@ -66,6 +66,7 @@ The generated Argo CD install changes two default settings:
 
 ```text
 clusters/<env>/flux-system/   the pinned Flux install, GitRepository and root Kustomization
+clusters/<env>/sync.yaml      with --existing-flux, instead of flux-system/
 clusters/<env>/apps/          one Kustomization per app, with dependsOn
 apps/<app>/base/              for Helm apps: HelmRelease, HelmRepository/OCIRepository, values
 ```
@@ -133,19 +134,41 @@ To use an existing Argo CD:
 3. Apply `argocd/<env>/root.yaml`. If Argo CD is not in the namespace `argocd`, set
    `output.argocd.namespace` before you generate.
 
-Adding the generated repository to an existing Flux is not supported yet. Do not apply
-`clusters/<env>/flux-system/gotk-sync.yaml` to such a cluster. It contains a
-`GitRepository` and a `Kustomization` named `flux-system`, which are also the names that
-`flux bootstrap` uses. Flux would switch to the generated repository and delete the
-objects that it deployed from the previous one.
+To use an existing Flux, generate with `--existing-flux`:
 
-Until this is supported, you can generate plain manifests with
-`--tool none --helm-mode manifests`, copy the apps to the repository that Flux syncs, and
-add a Flux `Kustomization` for each of them. Flux cannot build the Helm apps that
-`--tool none` generates in the other Helm modes. In this mode, Helm apps are no longer
-Helm releases, and you have to set the order of the apps yourself. For Secrets that are
-encrypted with SOPS, add `spec.decryption` to the Kustomizations and create the Secret with
-the key.
+```sh
+gitopsify generate --tool flux --existing-flux --env uat=uat --repo-url https://github.com/acme/migrated.git --push
+gitopsify bootstrap -c gitops/gitopsify.yaml --env uat --git-token "$TOKEN" --wait
+```
+
+The repository then has no Flux installation. `bootstrap` only creates the credentials and
+the objects in `clusters/<env>/sync.yaml`, and does not change the Flux controllers or the
+repository that Flux already syncs:
+
+- The `GitRepository`, the root `Kustomization` and the Secret with the credentials are
+  named `gitopsify`. The Kustomizations of the apps are named `gitopsify-<app>`. Use
+  `--flux-name` to choose another name, for example to add a second generated repository.
+- Use `--flux-namespace` if Flux is not in the namespace `flux-system`.
+- With SOPS, the decryption key is in the Secret `gitopsify-sops-keys`.
+
+`bootstrap` stops before it changes the cluster if Flux is not running, if it does not serve
+the API versions in the repository, or if other objects already use these names. HelmRelease
+`v2` requires Flux 2.3 or later. If Flux runs with `--no-cross-namespace-refs`, charts cannot
+be stored in the repository, so set `helm.repositories` for them.
+
+Instead of running `bootstrap`, you can create the Secret with `flux create secret git` and
+commit `sync.yaml` to the repository that Flux already syncs. Do not generate into a
+directory that Flux already syncs, because two Kustomizations would then manage the same
+apps.
+
+All environments in a configuration use the same setting. Use two configurations if only some
+of your clusters already have Flux.
+
+Without `--existing-flux`, the generated objects have the names that `flux bootstrap` uses.
+Do not apply `clusters/<env>/flux-system/gotk-sync.yaml` to a cluster that already has Flux,
+because Flux would switch to the generated repository and delete the objects that it deployed
+from the previous one. For the same reason, `generate` refuses to change this setting in a
+directory that it generated before.
 
 `--replace-existing` installs over an Argo CD or Flux in the same namespace, for example
 one that you installed with the `kubectl` commands in the generated README. If that Flux
