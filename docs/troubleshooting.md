@@ -74,6 +74,7 @@ ones:
 | `no matches for kind ...` | A CRD is not installed yet. It is synced in an earlier wave, or you need to install it |
 | `failed calling webhook` | The operator is not ready yet. The apps retry. You can also move the operator to an earlier wave |
 | Pods in `CreateContainerConfigError` or `ImagePullBackOff` | A Secret or pull secret listed in the report was not created |
+| `429 Too Many Requests` while pulling an image, for example Argo CD's Redis from `public.ecr.aws` | The registry limits downloads for each IP address. Kubernetes keeps trying. If it does not recover, use a registry mirror or cache |
 | `authentication required` | The repository credentials (`--git-token`, `--ssh-key`) are missing or wrong |
 | `knownhosts: key is unknown` (Flux) | `--known-hosts` is missing or is for another host |
 | An app stays `OutOfSync` | A controller changes a field that is set in Git. Remove the field with a `remove` transform |

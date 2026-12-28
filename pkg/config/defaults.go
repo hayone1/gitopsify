@@ -15,8 +15,8 @@ import (
 
 // Default versions installed by bootstrap.
 const (
-	DefaultArgoCDVersion = "v3.5.6"
-	DefaultFluxVersion   = "v2.9.6"
+	DefaultArgoCDVersion = "v3.6.7"
+	DefaultFluxVersion   = "v2.10.2"
 )
 
 // DefaultArgoProject is the AppProject gitopsify creates; the environment is

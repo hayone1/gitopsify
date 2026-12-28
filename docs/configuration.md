@@ -174,7 +174,7 @@ spec:
       namespace: argocd
       project: gitopsify    # "gitopsify" gets the environment appended (--project)
       createProject: true
-      version: v3.5.6       # installed by bootstrap                   (--argocd-version)
+      version: v3.6.7       # written to the repository; bootstrap installs it (--argocd-version)
       autoSync: true        #                                          (--no-auto-sync)
       prune: true           # false when adopt.enabled
       selfHeal: true
@@ -182,7 +182,7 @@ spec:
     flux:
       namespace: flux-system
       interval: 10m
-      version: v2.9.6       #                                          (--flux-version)
+      version: v2.10.2      #                                          (--flux-version)
       prune: true
       secretName: flux-system   # Git credentials of the GitRepository
     merge:                  # files already in the output directory

@@ -33,7 +33,7 @@ make lint      # go vet and gofmt
 scripts/webui-gif.sh   # docs/images/web-ui.gif, from the web UI test's screenshots
 make golden    # regenerate the golden trees (migrations and exports) after an intended output change
 make docs      # regenerate docs/commands.md after changing a command or flag
-make e2e       # auth, round trip, plain, Argo CD, Flux, SOPS and takeover on kind clusters on this machine
+make e2e       # auth, round trip, plain, Argo CD, Flux, SOPS, updates and takeover on kind clusters on this machine
 make e2e-vm    # the same suite on a throwaway Hetzner machine (needs TF_VAR_hcloud_token)
 make live      # Hetzner k3s clusters and a private GitHub repository (~40 min)
 ```
@@ -110,7 +110,7 @@ or ask a reviewer who has not worked on the change to read it.
 The weekly CI run adds the tests that take longer. You can also start it with
 `gh workflow run ci.yml --ref <branch>`. It covers:
 
-* `make e2e` on the newest Kubernetes version
+* `make e2e` on the two newest Kubernetes versions, with the stages in parallel
 * Reading, generating and applying on the older versions that README.md names
 * The web UI from the image and the chart
 
@@ -159,7 +159,7 @@ workflow and the tests in the tap and bucket install the latest release every we
 
 ## Pinned versions
 
-`bootstrap` installs Argo CD v3.5.6 and Flux v2.9.6 by default. The versions are set in
+`bootstrap` installs Argo CD v3.6.7 and Flux v2.10.2 by default. The versions are set in
 `pkg/config/defaults.go`. Run the e2e test after changing them.
 
 ## The UI's npm packages

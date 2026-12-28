@@ -48,14 +48,14 @@ spec:
       pattern: applicationset
       namespace: argocd
       project: gitopsify
-      version: v3.5.6
+      version: v3.6.7
       autoSync: true
       selfHeal: true
       serverSideApply: true
     flux:
       namespace: flux-system
       interval: 10m
-      version: v2.9.6
+      version: v2.10.2
       prune: true
       secretName: flux-system
   environments:

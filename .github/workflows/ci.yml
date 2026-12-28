@@ -85,9 +85,16 @@ jobs:
           retention-days: 7
 
   e2e:
-    # Real clusters take ~15 minutes: run on demand and weekly.
+    # Real clusters take a while: run on demand and weekly, with the stages in
+    # parallel, on the two newest Kubernetes versions.
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        kubernetes: [v1.38.0, v1.37.0]
+        stages: [artifacthub auth roundtrip plain, argocd, applicationset, flux, sops, upgrade, takeover]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -96,11 +103,26 @@ jobs:
       - uses: azure/setup-kubectl@v5
       - uses: azure/setup-helm@v5
       - run: go install sigs.k8s.io/kind@v0.33.0
+      # kind publishes images some time after a Kubernetes release. Until then,
+      # build one from the release's binaries.
+      - run: |
+          docker pull "$NODE_IMAGE" && exit
+          for i in 1 2 3; do
+            kind build node-image "$KUBERNETES" --image "$NODE_IMAGE" && exit
+            sleep 20
+          done
+          exit 1
+        env:
+          KUBERNETES: ${{ matrix.kubernetes }}
+          NODE_IMAGE: kindest/node:${{ matrix.kubernetes }}
       - run: make e2e
+        env:
+          NODE_IMAGE: kindest/node:${{ matrix.kubernetes }}
+          STAGES: ${{ matrix.stages }}
 
   kubernetes:
     # Reading, generating and applying on the older Kubernetes versions kind
-    # has images for; e2e runs on the newest. README.md names these versions.
+    # has images for; e2e runs on the two newest. README.md names these versions.
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     strategy:

@@ -9,8 +9,10 @@
 #   artifacthub  chart repositories found on artifacthub.io (no cluster needed)
 #   plain     --tool none on a fresh cluster with the generated apply script
 #   argocd    generate --push to a local Git server, bootstrap --wait, status
+#   applicationset  the same with an ApplicationSet and progressive syncs
 #   flux      the same with Flux and Secrets sealed in-process
 #   sops      Flux with Secrets encrypted by sops and age
+#   upgrade   Argo CD and Flux go from an older version to the default one
 #   takeover  Argo CD takes over the source cluster; no pod may restart except
 #             the drifted Helm release
 #
@@ -26,6 +28,7 @@ root=$(cd "$here/../.." && pwd)
 work=$(mktemp -d)
 src=gitopsify-e2e-src
 dst=gitopsify-e2e-dst
+registry=gitopsify-e2e-registry
 port=${GIT_PORT:-8099}
 bin="$work/gitopsify"
 export KUBECONFIG="$work/kubeconfig"
@@ -50,6 +53,7 @@ cleanup() {
   if [[ "${KEEP:-}" != 1 ]]; then
     kind delete cluster --name "$src" >/dev/null 2>&1 || true
     kind delete cluster --name "$dst" >/dev/null 2>&1 || true
+    docker rm -f "$registry" >/dev/null 2>&1 || true
     rm -rf "$work"
   else
     echo "kept: KUBECONFIG=$work/kubeconfig, work dir $work"
@@ -74,6 +78,39 @@ apps_of() { jq -r '[.apps[].name] | sort | join(",")' "$1"; }
 new_dst() {
   kind delete cluster --name "$dst" >/dev/null 2>&1 || true
   kind create cluster --name "$dst" --wait 180s ${NODE_IMAGE:+--image "$NODE_IMAGE"}
+}
+
+# mirror_redis <cluster> <repository>: Argo CD's Redis image is on
+# public.ecr.aws, which often answers CI runners with 429 Too Many Requests, and
+# its pull policy is Always. Serve the same image from Docker Hub through a local
+# registry that the cluster uses as a mirror.
+mirror_redis() {
+  local url image port node
+  url=$(grep -o 'https://.*/install.yaml' "$2/argocd/bootstrap/kustomization.yaml")
+  curl -fsSL --retry 5 --retry-all-errors "$url" -o "$work/argocd-install.yaml"
+  image=$(sed -n 's|.*image: public.ecr.aws/docker/library/||p' "$work/argocd-install.yaml" | sort -u)
+  [[ "$image" == redis:* ]] || fail "unexpected Redis image in $url: $image"
+  docker rm -f "$registry" >/dev/null 2>&1 || true
+  docker run -d --name "$registry" --network kind -p 127.0.0.1::5000 registry:2 >/dev/null
+  port=$(docker port "$registry" 5000/tcp | sed 's/.*://')
+  wait_for "the local registry" 60 curl -fsS "http://127.0.0.1:$port/v2/"
+  wait_for "$image from Docker Hub" 180 docker pull "$image"
+  docker tag "$image" "127.0.0.1:$port/docker/library/$image"
+  docker push -q "127.0.0.1:$port/docker/library/$image"
+  for node in $(kind get nodes --name "$1"); do
+    docker exec -i "$node" sh -c 'mkdir -p /etc/containerd/certs.d/public.ecr.aws && cat > /etc/containerd/certs.d/public.ecr.aws/hosts.toml' <<EOF
+server = "https://public.ecr.aws"
+
+[host."http://$registry:5000"]
+  capabilities = ["pull", "resolve"]
+EOF
+  done
+}
+
+# mirror_used fails if the cluster pulled Redis from public.ecr.aws after all.
+mirror_used() {
+  docker logs "$registry" > "$work/registry.log" 2>&1
+  grep -q 'redis/manifests.*ns=public.ecr.aws HTTP/[0-9.]*" 200 ' "$work/registry.log" || fail "the cluster didn't use the local registry"
 }
 
 log "building"
@@ -216,7 +253,9 @@ if want argocd; then
   kubectl --context "kind-$dst" apply -f "$work/argocd/.secrets/shop/web-db.yaml"
   # kind has no ingress controller or metrics server: Ingresses and the HPA
   # can't become healthy, so wait for the sync and check the explanations.
+  mirror_redis "$dst" "$work/argocd"
   (cd "$work" && g bootstrap -o argocd --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
+  mirror_used
   (cd "$work" && g status -o argocd --format json) > "$work/argocd-status.json" || true
   [[ $(jq 'length' "$work/argocd-status.json") -ge 8 ]] || fail "too few applications"
   jq -e 'all(.[]; .sync == "Synced")' "$work/argocd-status.json" >/dev/null || fail "not every application synced"
@@ -226,6 +265,21 @@ if want argocd; then
   kubectl --context "kind-$dst" -n shop get widget blue >/dev/null || fail "custom resource missing"
   kubectl --context "kind-$dst" -n shop rollout status deploy/web --timeout=300s
   pass "Argo CD: every application synced and healthy"
+fi
+
+if want applicationset; then
+  log "Argo CD ApplicationSet"
+  new_dst
+  url=$(new_repo applicationset)
+  (cd "$work" && g generate --context "kind-$src" --tool argocd --pattern applicationset --env uat="kind-$dst" \
+    --repo-url "$url" --secrets local -o applicationset --push)
+  kubectl --context "kind-$dst" create namespace shop
+  kubectl --context "kind-$dst" apply -f "$work/applicationset/.secrets/shop/web-db.yaml"
+  mirror_redis "$dst" "$work/applicationset"
+  (cd "$work" && g bootstrap -o applicationset --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
+  mirror_used
+  kubectl --context "kind-$dst" -n shop get widget blue >/dev/null || fail "custom resource missing"
+  pass "Argo CD ApplicationSet: every application synced"
 fi
 
 if want flux; then
@@ -274,6 +328,70 @@ if want sops; then
   [[ "$password" == "s3cr3t" ]] || fail "decrypted password is '$password'"
   pass "Flux decrypted the sops Secret"
 fi
+
+if want upgrade; then
+  # upgrade_repo <tool> <args...> generates and pushes the same repository again.
+  upgrade_repo() {
+    local tool=$1
+    shift
+    (cd "$work" && g generate --context "kind-$src" --tool "$tool" --env uat="kind-$dst" \
+      --repo-url "$url" --secrets local -o "upgrade-$tool" --push "$@")
+  }
+  upgrade_dst() {
+    new_dst
+    kubectl --context "kind-$dst" create namespace shop
+  }
+  # The version in the URL of the install manifests.
+  pinned() { sed -n 's|.*/\(v[0-9.]*\)/.*install.yaml$|\1|p' "$1"; }
+
+  log "update Argo CD"
+  from=${ARGOCD_FROM:-v3.5.6}
+  upgrade_dst
+  url=$(new_repo upgrade-argocd)
+  argocd_image() { kubectl --context "kind-$dst" -n argocd get deploy argocd-server -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+  upgrade_repo argocd --argocd-version "$from"
+  kubectl --context "kind-$dst" apply -f "$work/upgrade-argocd/.secrets/shop/web-db.yaml"
+  mirror_redis "$dst" "$work/upgrade-argocd"
+  (cd "$work" && g bootstrap -o upgrade-argocd --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap $from"
+  mirror_used
+  [[ $(argocd_image) == *":$from" ]] || fail "installed $(argocd_image), want $from"
+  upgrade_repo argocd
+  to=$(pinned "$work/upgrade-argocd/argocd/bootstrap/kustomization.yaml")
+  [[ -n "$to" && "$to" != "$from" ]] || fail "the repository still has $from"
+  mirror_redis "$dst" "$work/upgrade-argocd"
+  (cd "$work" && g bootstrap -o upgrade-argocd --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap $to over $from"
+  mirror_used
+  [[ $(argocd_image) == *":$to" ]] || fail "installed $(argocd_image), want $to"
+  # The applications were synced before the update. Only an Argo CD that can still
+  # read the repository and render it puts back what is deleted (self-heal).
+  kubectl --context "kind-$dst" -n shop delete deploy web
+  wait_for "Argo CD $to to restore a deleted Deployment" 600 kubectl --context "kind-$dst" -n shop get deploy web
+  pass "Argo CD: $from to $to with bootstrap"
+
+  log "update Flux"
+  from=${FLUX_FROM:-v2.9.6}
+  upgrade_dst
+  url=$(new_repo upgrade-flux)
+  flux_images() { kubectl --context "kind-$dst" -n flux-system get deploy -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}' | sort; }
+  release_images() { # <version>: the controllers in that release's manifests
+    curl -fsSL --retry 5 --retry-all-errors "https://github.com/fluxcd/flux2/releases/download/$1/install.yaml" -o "$work/flux-install.yaml" || return 1
+    sed -n 's/^ *image: //p' "$work/flux-install.yaml" | sort
+  }
+  flux_is() { [[ -n "$want_images" && $(flux_images) == "$want_images" ]]; }
+  upgrade_repo flux --flux-version "$from"
+  kubectl --context "kind-$dst" apply -f "$work/upgrade-flux/.secrets/shop/web-db.yaml"
+  (cd "$work" && g bootstrap -o upgrade-flux --yes --timeout 25m --wait --wait-timeout 20m) || fail "bootstrap $from"
+  want_images=$(release_images "$from")
+  flux_is || fail "installed $(flux_images), want $from"
+  upgrade_repo flux
+  to=$(pinned "$work/upgrade-flux/clusters/uat/flux-system/kustomization.yaml")
+  [[ -n "$to" && "$to" != "$from" ]] || fail "the repository still has $from"
+  want_images=$(release_images "$to")
+  wait_for "Flux to update itself to $to" 600 flux_is
+  kubectl --context "kind-$dst" -n flux-system rollout status deploy --timeout=600s
+  (cd "$work" && g status -o upgrade-flux --wait --timeout 15m) || fail "status after the update"
+  pass "Flux: $from to $to from Git"
+fi
 kind delete cluster --name "$dst" >/dev/null 2>&1 || true
 
 if want takeover; then
@@ -284,14 +402,25 @@ if want takeover; then
   (cd "$work" && g diff -c takeover/gitopsify.yaml --format json) > "$work/takeover-diff.json"
   changed=$(jq -r '[.[] | select(.action == "update")] | map(.object) | join(",")' "$work/takeover-diff.json")
   [[ "$changed" == "Deployment.apps/podinfo/podinfo" ]] || fail "takeover diff changed: $changed"
-  pods() { kubectl --context "kind-$src" get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}={.metadata.uid}{"\n"}{end}' | grep -Ev '^(kube-system|local-path-storage|argocd)/|^shop/cleanup-' | sort; }
+  # Pods that are being deleted don't count: they belong to an earlier rollout.
+  pods() {
+    kubectl --context "kind-$src" get pods -A -o json |
+      jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.namespace)/\(.metadata.name)=\(.metadata.uid)"' |
+      grep -Ev '^(kube-system|local-path-storage|argocd)/|^shop/cleanup-' | sort
+  }
   pods > "$work/pods-before.txt"
   (cd "$work" && g adopt -c takeover/gitopsify.yaml --helm-records backup-delete --yes --backup-dir helm-backup)
   ls "$work/helm-backup"/*/sh.helm.release.v1.* >/dev/null || fail "no Helm record backups"
+  mirror_redis "$src" "$work/takeover"
   (cd "$work" && g bootstrap -o takeover --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
+  mirror_used
   pods > "$work/pods-after.txt"
-  restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | grep -v '^podinfo/' | grep -v '^shop/debug=' || true)
+  restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v -e '^podinfo/' -e '^shop/debug=' || true; })
+  # A new pod is a rollout too, even if the old one is still there.
+  started=$(comm -13 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v '^podinfo/' || true; })
+  [[ -z "$restarted$started" ]] || diff "$work/pods-before.txt" "$work/pods-after.txt" || true
   [[ -z "$restarted" ]] || fail "pods restarted or deleted during the takeover: $restarted"
+  [[ -z "$started" ]] || fail "pods started during the takeover: $started"
   pass "takeover: no pod restarted except the drifted podinfo release"
 fi
 

@@ -361,9 +361,9 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 	if cfg.Output.Tool == config.ToolNone {
 		return fmt.Errorf("--tool none has nothing to bootstrap; apply %s", filepath.Join(envDir(cfg, env.Name), "apply-"+env.Name+".sh"))
 	}
-	version := cfg.Output.ArgoCD.Version
-	if cfg.Output.Tool == config.ToolFlux {
-		version = cfg.Output.Flux.Version
+	version, pinned := bootstrap.InstallVersion(cfg, env, envDir(cfg, env.Name))
+	if !pinned {
+		version += " (the version in the configuration; the repository doesn't name one)"
 	}
 	if !b.yes {
 		ok, err := u.Confirm(fmt.Sprintf("Install %s %s into %s and sync %s?", cfg.Output.Tool, version, c.Context, repoURLOf(cfg, env)), "Context "+c.Context+" at "+c.Server, true)

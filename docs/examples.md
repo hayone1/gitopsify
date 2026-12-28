@@ -117,7 +117,7 @@ gitopsify generate --tool argocd --pattern applicationset --env uat=uat --repo-u
 gitopsify generate --tool argocd --pattern single --env uat=uat --repo-url ...
 
 # your own AppProject, manual syncs, a pinned Argo CD version
-gitopsify generate --tool argocd --project platform --no-auto-sync --argocd-version v3.5.6 --repo-url ...
+gitopsify generate --tool argocd --project platform --no-auto-sync --argocd-version v3.6.7 --repo-url ...
 
 # into a directory of an existing repository, on another branch
 gitopsify generate --tool argocd --repo-url git@github.com:acme/platform.git \
@@ -150,7 +150,7 @@ spec:
 
 ```sh
 gitopsify generate --tool flux --env uat=uat --repo-url ssh://git@github.com/acme/gitops.git
-gitopsify generate --tool flux --flux-version v2.9.6 --env uat --env prod --repo-url ...
+gitopsify generate --tool flux --flux-version v2.10.2 --env uat --env prod --repo-url ...
 gitopsify bootstrap --env uat --ssh-key deploy-key --known-hosts <(ssh-keyscan github.com) --wait
 gitopsify bootstrap --env uat --git-username git --git-token "$TOKEN" --wait    # HTTPS
 gitopsify status --env uat --wait --timeout 20m
