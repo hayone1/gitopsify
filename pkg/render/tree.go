@@ -31,6 +31,8 @@ type Tree struct {
 	roots []string
 	// guards stop Write from removing files that a cluster still needs.
 	guards []func(removed map[string]bool) error
+	// charts are directories of charts whose version follows their files.
+	charts []string
 }
 
 // Guard adds a check of what an earlier run generated, against what this tree
@@ -347,11 +349,15 @@ func (t *Tree) Write(dir string, o WriteOptions) (*WriteResult, error) {
 		p    string
 		data []byte
 	}
+	charts := t.chartVersions(root, st.files)
 	var writes []write
 	owned := map[string]bool{} // the new manifest
 	sums, encrypt := map[string]string{}, map[string]string{}
 	for _, p := range paths {
 		data := t.files[p]
+		if b, ok := charts[p]; ok {
+			data = b
+		}
 		old, exists := read(p)
 		if matchAny(keep, p) {
 			if exists {

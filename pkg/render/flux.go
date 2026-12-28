@@ -222,10 +222,12 @@ func (r *renderer) fluxHelmApp(l layout, a *model.App) error {
 
 	switch {
 	case c.vendored:
+		r.tree.VersionChart(l.file(c.chartPath))
 		spec["chart"] = map[string]any{"spec": map[string]any{
 			"chart": "./" + r.repoPath(c.chartPath),
 			// Revision adds the commit to the chart's version, which most charts
-			// put in a label: every commit would restart their pods.
+			// put in a label: every commit would restart their pods. Write
+			// changes the version when the chart changes.
 			"reconcileStrategy": "ChartVersion",
 			"sourceRef":         map[string]any{"kind": "GitRepository", "name": f.Name, "namespace": f.Namespace},
 		}}

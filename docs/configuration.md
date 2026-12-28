@@ -187,7 +187,8 @@ spec:
       interval: 10m
       version: v2.10.2      #                                          (--flux-version)
       prune: true
-      secretName: flux-system   # Git credentials of the GitRepository; default: name
+      secretName: flux-system   # Git credentials of the GitRepository; default: name.
+                                # With install: false, flux-system is replaced by the default
     merge:                  # files already in the output directory
       edited: overwrite     # generated files changed by hand: overwrite | keep | fail (--edited)
       unmanaged: fail       # files gitopsify didn't write, where it writes: fail | overwrite | keep (--unmanaged; --force: overwrite)

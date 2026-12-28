@@ -243,6 +243,7 @@ new_repo() {
 # else, which deploys team/legacy.
 fleet() {
   local url dir="$work/fleet-$2"
+  rm -rf "$dir" "$work/git/fleet-$2.git"
   url=$(new_repo "fleet-$2")
   mkdir -p "$dir/apps/cluster" "$dir/clusters/prod"
   cat > "$dir/apps/cluster/legacy.yaml" <<EOF

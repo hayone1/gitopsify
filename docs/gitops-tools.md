@@ -75,8 +75,10 @@ The order of the apps is written as `dependsOn`. An app depends on its inferred
 dependencies and on the apps of the previous wave. Apps that others depend on have
 `wait: true`.
 
-If the repository of a chart is unknown, the chart is stored in `apps/<app>/charts/`. After you
-change such a chart, increase the version in its `Chart.yaml`. Flux then upgrades the release.
+If the repository of a chart is unknown, the chart is stored in `apps/<app>/charts/`. Flux only
+upgrades the release when the version in `Chart.yaml` changes. `generate` adds a suffix to the
+version when the files of the chart have changed. If you edit the chart by hand, increase the
+version yourself.
 
 Helm values are stored in ConfigMaps that are generated from `values.yaml`. Each
 environment can have an additional overlay.
@@ -160,7 +162,7 @@ repository that Flux already syncs:
   requires Flux 2.3, and charts from OCI registries require Flux 2.6.
 - Other objects already use the names above.
 - Flux already deploys some of the objects from another repository. To leave these objects
-  out, generate with `--existing skip-owned`.
+  out, generate with `--existing skip-owned`. Leave out Helm apps with `--exclude-app <app>`.
 - Flux runs with `--no-cross-namespace-refs` and the repository contains charts. Set
   `helm.repositories` for these charts.
 - Flux runs with `--watch-all-namespaces=false` and the repository contains HelmReleases. Use
@@ -170,9 +172,9 @@ If Flux runs with `--default-service-account`, that ServiceAccount needs permiss
 the objects of the apps.
 
 Instead of running `bootstrap`, you can create the Secret with `flux create secret git`, or an
-empty Secret if the repository is public, and commit `sync.yaml` to the repository that Flux already syncs. Do not generate into a
-directory that Flux already syncs, because two Kustomizations would then manage the same
-apps.
+empty Secret if the repository is public, and commit `sync.yaml` to the repository that Flux
+already syncs. Do not generate into a directory that Flux already syncs, because two
+Kustomizations would then manage the same apps.
 
 All environments in a configuration use the same setting. Use two configurations if only some
 of your clusters already have Flux.

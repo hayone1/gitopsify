@@ -86,6 +86,8 @@ func TestCheckConnect(t *testing.T) {
 			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"})}, want: "ConfigMap shop/web-config (Kustomization flux-system/shop)"},
 		{name: "deployed by an earlier bootstrap", flux: flux("flux-system"), served: all, live: []runtime.Object{
 			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "gitopsify-shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"})}},
+		{name: "deployed by a repository with a longer name", flux: flux("flux-system"), served: all, live: []runtime.Object{
+			deployed("v1", "ConfigMap", "shop", "web-config", map[string]string{"kustomize.toolkit.fluxcd.io/name": "gitopsify-b-shop", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"})}, want: "Kustomization flux-system/gitopsify-b-shop"},
 		{name: "another HelmRelease of the release", flux: flux("flux-system"), served: all, live: []runtime.Object{fleetRelease}, want: "Helm release podinfo/podinfo (HelmRelease podinfo/fleet)"},
 		{name: "own namespace only", flux: flux("fluxcd", "--watch-all-namespaces=false"), served: all, want: "only watches its own namespace"},
 		{name: "no cross-namespace references", flux: flux("flux-system", "--no-cross-namespace-refs=true"), served: all, want: "references to other namespaces"},
@@ -112,11 +114,11 @@ func TestCheckConnect(t *testing.T) {
 
 // Credentials that belong to something else are not overwritten: another tool's,
 // and those of a Flux that gitopsify installed.
-func TestApplySecretKeepsOthers(t *testing.T) {
+func TestCheckSecretKeepsOthers(t *testing.T) {
 	for _, labels := range []map[string]string{nil, {labelFluxName: "team-a"}} {
 		client := fluxClient(nil, nil, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "gitopsify", Namespace: "flux-system", Labels: labels,
 			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: kube.FieldManager, Operation: metav1.ManagedFieldsOperationApply}}}})
-		err := applySecret(context.Background(), connectOptions("", client), "gitopsify", map[string]any{"password": "x"})
+		err := checkSecret(context.Background(), connectOptions("", client), "gitopsify")
 		if err == nil || !strings.Contains(err.Error(), "doesn't belong to this repository") {
 			t.Errorf("labels %v: err = %v", labels, err)
 		}

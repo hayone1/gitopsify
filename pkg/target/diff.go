@@ -157,6 +157,9 @@ func normalizeForDiff(u *unstructured.Unstructured) map[string]any {
 	// Only tells Flux how to apply the object (generate --adopt).
 	if ann := c.GetAnnotations(); ann["kustomize.toolkit.fluxcd.io/ssa"] != "" {
 		delete(ann, "kustomize.toolkit.fluxcd.io/ssa")
+		if len(ann) == 0 {
+			ann = nil // no empty map, which would be a difference
+		}
 		c.SetAnnotations(ann)
 	}
 	return c.Object

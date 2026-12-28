@@ -48,17 +48,24 @@ func connectFlux(ctx context.Context, o Options) error {
 			data = nil
 		}
 	}
+	secrets := map[string]map[string]any{}
 	if data != nil {
-		if err := applySecret(ctx, o, f.SecretName, data); err != nil {
-			return err
-		}
+		secrets[f.SecretName] = data
 	}
 	if o.SOPSAgeKeyFile != "" {
 		key, err := os.ReadFile(o.SOPSAgeKeyFile)
 		if err != nil {
 			return err
 		}
-		if err := applySecret(ctx, o, o.Config.Secrets.SOPS.DecryptionSecret, map[string]any{"age.agekey": string(key)}); err != nil {
+		secrets[o.Config.Secrets.SOPS.DecryptionSecret] = map[string]any{"age.agekey": string(key)}
+	}
+	for name := range secrets { // all of them before the first change
+		if err := checkSecret(ctx, o, name); err != nil {
+			return err
+		}
+	}
+	for name, data := range secrets {
+		if err := applySecret(ctx, o, name, data); err != nil {
 			return err
 		}
 	}
@@ -162,7 +169,7 @@ func checkConnect(ctx context.Context, o Options, file string) (warnings []strin
 	}
 	if len(theirs) > 0 {
 		return nil, fmt.Errorf("the cluster's Flux already deploys objects that are also in the generated repository, and both would keep changing them: %s. "+
-			"Generate again with adopt.existing: skip-owned (--existing skip-owned) to leave them out", some(theirs))
+			"Generate again without them: use adopt.existing: skip-owned (--existing skip-owned), and scope.excludeApps (--exclude-app) for Helm releases", some(theirs))
 	}
 	for _, name := range []string{"kustomize-controller", "helm-controller"} {
 		if hasArg(controllers[name], "--default-service-account") {
@@ -212,8 +219,12 @@ func some(list []string) string {
 func managedElsewhere(ctx context.Context, o Options, objs []*unstructured.Unstructured) ([]string, error) {
 	f, c := o.Config.Output.Flux, o.Client
 	ours := map[string]bool{} // HelmReleases
+	apps := map[string]bool{f.Name: true}
 	release := map[string]string{}
 	for _, u := range objs {
+		if u.GetKind() == "Kustomization" && u.GetNamespace() == f.Namespace {
+			apps[u.GetName()] = true
+		}
 		if u.GetKind() == "HelmRelease" {
 			ours[u.GetNamespace()+"/"+u.GetName()] = true
 			release[helmReleaseKey(u)] = u.GetNamespace() + "/" + u.GetName()
@@ -241,7 +252,7 @@ func managedElsewhere(ctx context.Context, o Options, objs []*unstructured.Unstr
 			l := live.GetLabels()
 			by := ""
 			if ns, name := l["kustomize.toolkit.fluxcd.io/namespace"], l["kustomize.toolkit.fluxcd.io/name"]; name != "" &&
-				(ns != f.Namespace || (name != f.Name && !strings.HasPrefix(name, f.Name+"-"))) {
+				(ns != f.Namespace || !apps[name]) && !staleOwn(gctx, o, ns, name) {
 				by = "Kustomization " + ns + "/" + name
 			}
 			if ns, name := l["helm.toolkit.fluxcd.io/namespace"], l["helm.toolkit.fluxcd.io/name"]; name != "" && !ours[ns+"/"+name] {
@@ -272,6 +283,18 @@ func managedElsewhere(ctx context.Context, o Options, objs []*unstructured.Unstr
 		}
 	}
 	return slices.Sorted(maps.Keys(found)), nil
+}
+
+// staleOwn reports whether a Kustomization belongs to an earlier version of
+// this repository: its objects moved to another app.
+func staleOwn(ctx context.Context, o Options, ns, name string) bool {
+	f := o.Config.Output.Flux
+	if ns != f.Namespace {
+		return false
+	}
+	live, err := o.Client.Dynamic.Resource(schema.GroupVersionResource{Group: "kustomize.toolkit.fluxcd.io", Version: "v1", Resource: "kustomizations"}).
+		Namespace(ns).Get(ctx, name, metav1.GetOptions{})
+	return err == nil && live.GetLabels()["kustomize.toolkit.fluxcd.io/name"] == f.Name
 }
 
 // helmReleaseKey is the storage namespace and name of the Helm release that a
@@ -386,21 +409,28 @@ func isDir(p string) bool {
 // labelFluxName names the root objects that a Secret of connectFlux belongs to.
 const labelFluxName = "gitopsify.io/flux-name"
 
-// applySecret writes a Secret in Flux's namespace, unless something other than
-// gitopsify created it: it could hold the credentials of other repositories.
-func applySecret(ctx context.Context, o Options, name string, data map[string]any) error {
-	ns := o.Config.Output.Flux.Namespace
-	live, err := o.Client.Kubernetes.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
-	if err != nil && !apierrors.IsNotFound(err) {
+// checkSecret fails if a Secret in Flux's namespace belongs to something else:
+// it could hold the credentials of other repositories.
+func checkSecret(ctx context.Context, o Options, name string) error {
+	f := o.Config.Output.Flux
+	live, err := o.Client.Kubernetes.CoreV1().Secrets(f.Namespace).Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	root := o.Config.Output.Flux.Name
-	if err == nil && live.Labels[labelFluxName] != root {
-		return fmt.Errorf("the Secret %s/%s already exists and doesn't belong to this repository: leave out the option to use it as it is, or change output.flux.secretName or secrets.sops.decryptionSecret and generate again", ns, name)
+	if live.Labels[labelFluxName] != f.Name {
+		return fmt.Errorf("the Secret %s/%s already exists and doesn't belong to this repository: leave out the option to use it as it is, or change output.flux.secretName or secrets.sops.decryptionSecret and generate again", f.Namespace, name)
 	}
-	_, err = o.Client.Apply(ctx, &unstructured.Unstructured{Object: map[string]any{
+	return nil
+}
+
+func applySecret(ctx context.Context, o Options, name string, data map[string]any) error {
+	f := o.Config.Output.Flux
+	_, err := o.Client.Apply(ctx, &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "Secret",
-		"metadata":   map[string]any{"name": name, "namespace": ns, "labels": map[string]any{labelFluxName: root}},
+		"metadata":   map[string]any{"name": name, "namespace": f.Namespace, "labels": map[string]any{labelFluxName: f.Name}},
 		"stringData": data,
 	}}, kube.ApplyOptions{Force: true})
 	return err

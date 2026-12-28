@@ -26,7 +26,7 @@ func (r *renderer) guardOwnApps(l layout) {
 		if !o.Excluded || !strings.HasPrefix(o.Reason, "already-gitops-managed") {
 			continue
 		}
-		if m := r.manager(o); m != "" {
+		for _, m := range r.managers(o) {
 			managed[m] = append(managed[m], o)
 		}
 	}
@@ -42,12 +42,13 @@ func (r *renderer) guardOwnApps(l layout) {
 				continue
 			}
 			for _, env := range l.envs {
-				for _, o := range managed[r.appOf(env, name)] {
-					if !generatedFrom(path.Base(file), o) {
-						continue
+				for _, m := range r.appOf(env, name) {
+					for _, o := range managed[m] {
+						if generatedFrom(path.Base(file), o) {
+							return fmt.Errorf("%w: this run would remove %s, for example, and the GitOps tool could then delete the object. "+
+								"To export them again, use scope.includeAlreadyManaged (--include-managed), and exclude what other repositories manage. To remove them, use --force", ErrOwnApps, p)
+						}
 					}
-					return fmt.Errorf("%w: this run would remove %s, for example, and the GitOps tool could then delete the object. "+
-						"To export them again, use scope.includeAlreadyManaged (--include-managed), and exclude what other repositories manage. To remove them, use --force", ErrOwnApps, p)
 				}
 			}
 		}
@@ -55,38 +56,34 @@ func (r *renderer) guardOwnApps(l layout) {
 	})
 }
 
-// manager names the Argo CD application or Flux Kustomization that an object
-// belongs to, as appOf does.
-func (r *renderer) manager(o *model.Object) string {
+// managers names the Argo CD application and the Flux Kustomization that an
+// object belongs to, as appOf does. Both count, also after the tool changed.
+func (r *renderer) managers(o *model.Object) []string {
 	a, l := o.Live.GetAnnotations(), o.Live.GetLabels()
-	switch r.cfg.Output.Tool {
-	case config.ToolArgoCD:
-		app, _, _ := strings.Cut(a["argocd.argoproj.io/tracking-id"], ":")
-		if app == "" {
-			app = l["argocd.argoproj.io/instance"]
-		}
-		if _, name, ok := strings.Cut(app, "_"); ok { // apps in any namespace
-			app = name
-		}
-		return app
-	case config.ToolFlux:
-		if l["kustomize.toolkit.fluxcd.io/namespace"] == r.cfg.Output.Flux.Namespace {
-			return l["kustomize.toolkit.fluxcd.io/name"]
-		}
+	var out []string
+	app, _, _ := strings.Cut(a["argocd.argoproj.io/tracking-id"], ":")
+	if app == "" {
+		app = l["argocd.argoproj.io/instance"]
 	}
-	return ""
+	if _, name, ok := strings.Cut(app, "_"); ok { // apps in any namespace
+		app = name
+	}
+	if app != "" {
+		out = append(out, "argocd "+app)
+	}
+	if name := l["kustomize.toolkit.fluxcd.io/name"]; name != "" && l["kustomize.toolkit.fluxcd.io/namespace"] == r.cfg.Output.Flux.Namespace {
+		out = append(out, "flux "+name)
+	}
+	return out
 }
 
-// appOf is the name of the Argo CD application or Flux Kustomization that
-// deploys an app.
-func (r *renderer) appOf(env config.Environment, app string) string {
-	if r.cfg.Output.Tool == config.ToolFlux {
-		return group.FluxName(r.cfg.Output.Flux, app)
+// appOf returns the names that managers gives the Argo CD applications and
+// Flux Kustomization that can deploy an app.
+func (r *renderer) appOf(env config.Environment, app string) []string {
+	return []string{
+		"argocd " + group.Name(env.Name+"-"+app), "argocd " + group.Name(env.Name+"-all"),
+		"flux " + group.FluxName(r.cfg.Output.Flux, app),
 	}
-	if r.cfg.Output.ArgoCD.Pattern == config.PatternSingle {
-		app = "all"
-	}
-	return group.Name(env.Name + "-" + app)
 }
 
 // generatedFrom reports whether a removed file of an app is one that the
