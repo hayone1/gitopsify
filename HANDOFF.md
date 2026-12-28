@@ -1,6 +1,6 @@
 # Handoff: gitopsify
 
-State as of 2026-12-28. Repo: https://github.com/hayone1/gitopsify (public since
+State as of 2026-12-29. Repo: https://github.com/hayone1/gitopsify (public since
 2026-11-07). Latest release v0.2.0 (2026-11-08), not announced: the user decides
 when. On 2026-12-25 the user accepted the plan to announce without waiting for
 the registry website, as a public alpha: the CLI is called beta; the web UI,
@@ -15,12 +15,18 @@ still v0.2.0). The release workflow and the installers on Linux, macOS and Windo
 passed, and the attestations of the archive, the image and the chart verify. Known
 bug, fixed in rc.3: `bootstrap` says Argo CD is ready while its Redis isn't running.
 
-**v0.3.0-rc.3 is prepared** (2026-12-28, branch `release/v0.3.0-rc.3`) with PR #14:
-Argo CD v3.6.7 and Flux v2.10.2 as defaults, tests on Kubernetes 1.37 and 1.38, and
-`bootstrap` installs the version the repository pins and waits for complete
-rollouts. To release it, merge the pull request, then
-`git tag v0.3.0-rc.3 && git push origin v0.3.0-rc.3` on `main`. Then check the
-release workflow and that `latest` is still v0.2.0.
+**v0.3.0-rc.3 is tagged** (2026-12-29, commit c9cfeeb, a pre-release) with PR #14 and
+#15: Argo CD v3.6.7 and Flux v2.10.2 as defaults, tests on Kubernetes 1.37 and 1.38, and
+`bootstrap` refuses to install over an Argo CD or Flux that it did not install. Known
+bugs, fixed in rc.4: a takeover with Flux restarts the pods of charts that are stored in
+the repository, and scales autoscaled Deployments down for a moment.
+
+**v0.3.0-rc.4 is prepared** (2026-12-29, branch `feat/existing-flux`):
+`--existing-flux` (`output.flux.install: false`) adds the apps to a Flux that the cluster
+already has (pkg/bootstrap/connect.go), `generate` refuses to remove what the repository's
+own apps deploy (pkg/render/managed.go, `Tree.Guard`), and takeovers with Flux keep
+the pods. After the merge, publishing needs the user's yes:
+`git tag v0.3.0-rc.4 && git push origin v0.3.0-rc.4` on `main`.
 
 The SDK is tagged `sdk/v0.1.1`; the committed `go.work` points development and
 CI at `sdk/`. Sibling repositories, both public: `../gitopsify-provider-grafana`
@@ -62,6 +68,17 @@ Dependabot's own update failed on 2026-12-28. Update it before the final v0.3.0.
 help and descriptions follow the rules in CLAUDE.md ("Writing"), taken from
 Velero, Flux, Helmfile, Terraformer, stern and pv-migrate. All docs, the CLI
 help and the skills were rewritten this way on 2026-12-25.
+
+## Verified for v0.3.0-rc.4 (2026-12-29)
+
+- The full CI (`gh workflow run ci.yml --ref <branch>`) has the stages `existing-flux`,
+  `existing-argocd` and `takeover-flux`, on Kubernetes 1.37 and 1.38. The first two set up
+  another repository that must stay untouched; the last one compares pod UIDs.
+- Not tested on a cluster: Flux Operator, Flux's Helm chart, shards, multi-tenancy
+  lockdown (`--default-service-account`; `bootstrap` only warns), SOPS with an existing
+  Flux, and an existing Flux older than the default version.
+- For repeated installs (20 in PR #14): a temporary branch with the stage repeated in
+  the matrix of ci.yml.
 
 ## Verified for v0.3.0-rc.3 (2026-12-27, PR #14)
 - Commit 8ff249b, every CI job (run 52074467615): all stages on Kubernetes 1.37 and
