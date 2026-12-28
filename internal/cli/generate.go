@@ -218,7 +218,7 @@ func selectApps(u *ui.UI, cfg *config.Config, res *pipeline.Result) error {
 }
 
 func writeOptions(cfg *config.Config, force, dryRun bool) render.WriteOptions {
-	o := render.WriteOptions{Force: force, DryRun: dryRun}
+	o := render.WriteOptions{Force: force, IgnoreGuards: force, DryRun: dryRun}
 	if m := cfg.Output.Merge; m != nil {
 		o.Edited, o.Unmanaged, o.Keep = m.Edited, m.Unmanaged, m.Keep
 	}

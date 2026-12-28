@@ -89,12 +89,11 @@ gitopsify status -c gitops/gitopsify.yaml --env prod
 If Argo CD already runs in the cluster, don't install a second instance: add the
 repository to it and apply only `argocd/<env>/root.yaml`.
 
-If Flux already runs in the cluster, don't apply `clusters/<env>/flux-system`. Flux
-would switch to the new repository and delete what it deployed from the old one.
-gitopsify can't add its apps to
-an existing Flux yet. Tell the person, and see
-https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux
-for the alternatives. Never pass `--replace-existing` to `bootstrap` unless the
+If Flux already runs in the cluster, generate with `--existing-flux` into a new output
+directory and repository, then run `bootstrap`. It only adds the repository to that Flux.
+Pass `--flux-namespace` if Flux is not in `flux-system`. Never apply
+`clusters/<env>/flux-system` to such a cluster: Flux would switch to the new repository and
+delete what it deployed from the old one. Never pass `--replace-existing` to `bootstrap` unless the
 person asks for it.
 
 ## 6. Verify nothing restarted

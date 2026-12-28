@@ -79,6 +79,14 @@ var cases = map[string]func(c *config.Config){
 			{Name: "prod", RepoURL: "git@github.com:acme/gitops-prod.git", Transforms: []config.Transform{{Type: "image", From: "nginx:", To: "registry.example.com/nginx:"}}},
 		}
 	},
+	"flux-existing": func(c *config.Config) {
+		install := false
+		c.Output.Tool = config.ToolFlux
+		c.Output.Flux.Install = &install
+		c.Output.Repo.URL = "https://github.com/acme/gitops.git"
+		c.Output.Repo.Path = "migrated"
+		c.Environments = []config.Environment{{Name: "uat"}, {Name: "prod"}}
+	},
 	"selection": func(c *config.Config) {
 		c.Scope.Resources = []string{"deployment/shop/web"}
 		c.Environments = []config.Environment{{Name: "uat"}}

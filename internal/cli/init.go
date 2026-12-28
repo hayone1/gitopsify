@@ -161,6 +161,17 @@ func wizard(ctx context.Context, u *ui.UI, o *options, cfg *config.Config) error
 		}
 	}
 
+	if cfg.Output.Tool == config.ToolFlux {
+		existing, err := u.Confirm("Do the target clusters already run Flux?", "Yes = add the apps to it. No = the output contains a pinned Flux, which bootstrap installs", !cfg.Output.Flux.Installs())
+		if err != nil {
+			return err
+		}
+		if existing == cfg.Output.Flux.Installs() {
+			install := !existing
+			cfg.Output.Flux.Install = &install
+		}
+	}
+
 	envs := "uat"
 	if len(cfg.Environments) > 0 {
 		var names []string

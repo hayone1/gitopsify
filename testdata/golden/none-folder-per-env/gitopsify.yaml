@@ -26,7 +26,6 @@ spec:
     strategy: skip
     sops:
       encryptedRegex: ^(data|stringData)$
-      decryptionSecret: sops-keys
     sealedSecrets:
       controllerNamespace: kube-system
       controllerName: sealed-secrets-controller
@@ -56,7 +55,6 @@ spec:
       interval: 10m
       version: v2.10.2
       prune: true
-      secretName: flux-system
   environments:
     - name: uat
       cluster:

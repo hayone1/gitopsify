@@ -104,6 +104,9 @@ func (c *Config) Default() {
 
 func (c *Config) defaultSecrets() {
 	s := &c.Secrets
+	if !c.Output.Flux.Installs() && s.SOPS.DecryptionSecret == defaultSOPSKeys {
+		s.SOPS.DecryptionSecret = "" // as for output.flux.secretName
+	}
 	if s.Strategy == "" {
 		s.Strategy = SecretsSkip
 	}
@@ -111,7 +114,12 @@ func (c *Config) defaultSecrets() {
 		s.SOPS.EncryptedRegex = "^(data|stringData)$"
 	}
 	if s.SOPS.DecryptionSecret == "" {
-		s.SOPS.DecryptionSecret = "sops-keys"
+		s.SOPS.DecryptionSecret = defaultSOPSKeys
+		if f := c.Output.Flux; !f.Installs() {
+			// Not the key of the Flux that is already there.
+			s.SOPS.DecryptionSecret = f.nameOrDefault() + "-" + defaultSOPSKeys
+		}
+		c.derived.fluxDecryption = true
 	}
 	if s.SealedSecrets.ControllerNamespace == "" {
 		s.SealedSecrets.ControllerNamespace = "kube-system"
@@ -205,9 +213,37 @@ func (c *Config) defaultOutput() {
 		// takeover too.
 		f.Prune = boolPtr(true)
 	}
-	if f.SecretName == "" {
-		f.SecretName = "flux-system"
+	if f.Name == "" {
+		f.Name = f.nameOrDefault()
+		c.derived.fluxName = true
 	}
+	if !f.Installs() && f.SecretName == fluxSystem {
+		// Configurations that were saved with a Flux to install have this
+		// default. In an existing Flux it holds somebody else's credentials.
+		f.SecretName = ""
+	}
+	if f.SecretName == "" {
+		f.SecretName = f.Name
+		c.derived.fluxSecret = true
+	}
+}
+
+// fluxSystem is the namespace of Flux's install manifests, and the name of its
+// root objects.
+const fluxSystem = "flux-system"
+
+// defaultSOPSKeys is the decryption key's Secret of a Flux that gitopsify
+// installs.
+const defaultSOPSKeys = "sops-keys"
+
+func (f Flux) nameOrDefault() string {
+	switch {
+	case f.Name != "":
+		return f.Name
+	case f.Installs():
+		return fluxSystem
+	}
+	return "gitopsify"
 }
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -237,8 +273,25 @@ func (c *Config) Validate() error {
 	for i, r := range c.Scope.Rules {
 		oneOf(fmt.Sprintf("scope.rules[%d].action", i), r.Action, "include", "exclude")
 	}
-	if c.Output.Tool == ToolFlux && c.Output.Flux.Namespace != "flux-system" {
-		add("output.flux.namespace must be flux-system: Flux's install manifests, which bootstrap applies and Flux then manages itself, use that namespace")
+	if f := c.Output.Flux; c.Output.Tool == ToolFlux {
+		if f.Installs() {
+			if f.Namespace != fluxSystem {
+				add("output.flux.namespace must be flux-system: Flux's install manifests, which bootstrap applies and Flux then manages itself, use that namespace. It can be another one with install: false")
+			}
+			if f.Name != fluxSystem {
+				add("output.flux.name can only be changed with output.flux.install: false (--existing-flux)")
+			}
+		} else {
+			if f.Name == fluxSystem {
+				add("output.flux.name can't be flux-system with install: false: the existing Flux uses that name, and would switch to the generated repository and delete what it deployed")
+			}
+			if len(f.Name) > 40 || !dnsLabel.MatchString(f.Name) {
+				add("output.flux.name must be a DNS label of at most 40 characters, got %q", f.Name)
+			}
+			if !dnsLabel.MatchString(f.Namespace) {
+				add("output.flux.namespace must be a DNS label, got %q", f.Namespace)
+			}
+		}
 	}
 	if c.Adopt.Enabled && c.Output.ArgoCD.Prune != nil && *c.Output.ArgoCD.Prune {
 		add("output.argocd.prune: true with adopt: Argo CD would delete what the export missed during the takeover; remove prune (it is off while adopting) or set it to false")
@@ -535,6 +588,15 @@ func (c *Config) Document() any {
 	}
 	if c.derived.createProject {
 		spec.Output.ArgoCD.CreateProject = nil
+	}
+	if c.derived.fluxName {
+		spec.Output.Flux.Name = ""
+	}
+	if c.derived.fluxSecret {
+		spec.Output.Flux.SecretName = ""
+	}
+	if c.derived.fluxDecryption {
+		spec.Secrets.SOPS.DecryptionSecret = ""
 	}
 	return migrationDocument{APIVersion: c.APIVersion, Kind: c.Kind, Metadata: c.Metadata, Spec: spec}
 }

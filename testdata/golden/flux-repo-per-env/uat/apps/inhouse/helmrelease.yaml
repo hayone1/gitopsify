@@ -7,7 +7,7 @@ spec:
   chart:
     spec:
       chart: ./apps/inhouse/charts/inhouse
-      reconcileStrategy: Revision
+      reconcileStrategy: ChartVersion
       sourceRef:
         kind: GitRepository
         name: flux-system

@@ -161,7 +161,11 @@ This command installs the pinned release, applies the settings that the
 generated apps need, adds the repository credentials, and applies the root
 object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
 
-If the cluster already has an Argo CD or Flux that gitopsify did not install, or a
+With --tool flux --existing-flux, the repository has no Flux installation. This
+command then only adds the repository to the Flux that the cluster already has
+(clusters/<env>/sync.yaml).
+
+Otherwise, if the cluster already has an Argo CD or Flux that gitopsify did not install, or a
 Flux that syncs another repository, the command fails without changing the cluster.
 
 It does not need access to the source cluster.
@@ -542,6 +546,9 @@ Usage: `gitopsify doctor [flags]`
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
+| `--existing-flux` |  | add the apps to a Flux that is already in the cluster instead of installing Flux |
+| `--flux-name` |  | with --existing-flux: name of the GitRepository and root Kustomization, and prefix of the Kustomizations of the apps (default gitopsify) |
+| `--flux-namespace` |  | with --existing-flux: namespace of the existing Flux (default flux-system) |
 | `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
@@ -781,6 +788,9 @@ Usage: `gitopsify generate [flags]`
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
+| `--existing-flux` |  | add the apps to a Flux that is already in the cluster instead of installing Flux |
+| `--flux-name` |  | with --existing-flux: name of the GitRepository and root Kustomization, and prefix of the Kustomizations of the apps (default gitopsify) |
+| `--flux-namespace` |  | with --existing-flux: namespace of the existing Flux (default flux-system) |
 | `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
@@ -922,6 +932,9 @@ Usage: `gitopsify init [flags]`
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
+| `--existing-flux` |  | add the apps to a Flux that is already in the cluster instead of installing Flux |
+| `--flux-name` |  | with --existing-flux: name of the GitRepository and root Kustomization, and prefix of the Kustomizations of the apps (default gitopsify) |
+| `--flux-namespace` |  | with --existing-flux: namespace of the existing Flux (default flux-system) |
 | `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |
@@ -1107,6 +1120,9 @@ Usage: `gitopsify migrate [flags]`
 | `--edited` |  | what to do with generated files that were changed by hand: overwrite (with a warning), keep or fail (default overwrite) |
 | `--env` |  | target environment, as name or name=context (repeatable) |
 | `--existing` |  | what to do with objects that already exist in the cluster of an environment: include, skip-owned (skip objects that another tool manages) or skip (default include) |
+| `--existing-flux` |  | add the apps to a Flux that is already in the cluster instead of installing Flux |
+| `--flux-name` |  | with --existing-flux: name of the GitRepository and root Kustomization, and prefix of the Kustomizations of the apps (default gitopsify) |
+| `--flux-namespace` |  | with --existing-flux: namespace of the existing Flux (default flux-system) |
 | `--flux-version` |  | Flux version to install (default v2.10.2) |
 | `--force` |  | write to a non-empty directory that gitopsify did not create, overwriting existing files if needed. Also required to remove environments that are no longer generated |
 | `--keep` |  | output paths that are never written or removed. In globs, * matches within a directory and ** matches across directories (repeatable) |

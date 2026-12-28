@@ -110,7 +110,10 @@ func (c *Config) NameClusters(source string, envs []string) {
 
 // derivedDefaults records the defaults Default worked out from other fields,
 // which Document leaves out.
-type derivedDefaults struct{ prune, createProject bool }
+type derivedDefaults struct {
+	prune, createProject                 bool
+	fluxName, fluxSecret, fluxDecryption bool
+}
 
 // Source is the cluster gitopsify reads from.
 type Source struct {
@@ -464,6 +467,15 @@ type ArgoCD struct {
 
 // Flux configures the Flux output.
 type Flux struct {
+	// Install is false when the environments' clusters already have a Flux:
+	// the output then only has the objects that add the repository to it.
+	// Default true.
+	Install *bool `json:"install,omitempty"`
+	// Name of the root GitRepository and Kustomization, and with install:
+	// false the prefix of the other Kustomizations. Default "flux-system",
+	// which flux bootstrap uses too, or "gitopsify" with install: false.
+	Name string `json:"name,omitempty"`
+	// Namespace of Flux. It can only be changed with install: false.
 	Namespace string `json:"namespace,omitempty"`
 	Interval  string `json:"interval,omitempty"`
 	Version   string `json:"version,omitempty"`
@@ -471,6 +483,9 @@ type Flux struct {
 	// SecretName is the Git credentials Secret of the GitRepository.
 	SecretName string `json:"secretName,omitempty"`
 }
+
+// Installs reports whether the output contains Flux itself.
+func (f Flux) Installs() bool { return True(f.Install, true) }
 
 // Environment is a target environment.
 type Environment struct {

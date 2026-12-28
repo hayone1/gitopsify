@@ -56,7 +56,7 @@ set.`,
 				if err != nil {
 					return err
 				}
-				if err := checkInstall(cmd.Context(), c, cfg, env, b); err != nil {
+				if err := checkInstall(cmd.Context(), c, cfg, env, b, u.Warn); err != nil {
 					return err
 				}
 			}

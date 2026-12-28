@@ -27,6 +27,7 @@ const (
 	annArgoSyncOpts = "argocd.argoproj.io/sync-options"
 	annArgoCompare  = "argocd.argoproj.io/compare-options"
 	annFluxPrune    = "kustomize.toolkit.fluxcd.io/prune"
+	annFluxSSA      = "kustomize.toolkit.fluxcd.io/ssa"
 	kustomizeAPI    = "kustomize.config.k8s.io/v1beta1"
 )
 
@@ -140,6 +141,7 @@ func (r *renderer) renderLayout(l layout) error {
 	if err != nil {
 		return err
 	}
+	r.guardOwnApps(l)
 	if r.usesSOPS() {
 		b, err := secrets.SOPSConfig(r.cfg.Secrets.SOPS)
 		if err != nil {
@@ -265,6 +267,12 @@ func (r *renderer) decorate(u *unstructured.Unstructured, a *model.App) *unstruc
 	case config.ToolFlux:
 		if protect {
 			ann[annFluxPrune] = "disabled"
+		}
+		if r.cfg.Adopt.Enabled {
+			// Flux takes over the fields that kubectl owns and removes those
+			// that aren't in Git, such as the replicas of an autoscaled
+			// Deployment, which would go down to 1 for a while.
+			ann[annFluxSSA] = "Merge"
 		}
 	}
 	if len(ann) > 0 {

@@ -27,6 +27,7 @@ const scanning = ref(false)
 const excludeApps = ref<string[]>([])
 
 const tool = ref<'none' | 'argocd' | 'flux'>('argocd')
+const existingFlux = ref(false)
 const pattern = ref('app-of-apps')
 const layout = ref('folder-per-env')
 const repoURL = ref('')
@@ -147,6 +148,7 @@ async function resumeFrom(id: string) {
 function readTarget(sp: Record<string, any>) {
   if (sp.output?.tool) tool.value = sp.output.tool
   if (sp.output?.argocd?.pattern) pattern.value = sp.output.argocd.pattern
+  existingFlux.value = sp.output?.flux?.install === false
   if (sp.output?.layout) layout.value = sp.output.layout
   if (sp.output?.repo?.url) repoURL.value = sp.output.repo.url
   if (sp.output?.repo?.revision) revision.value = sp.output.repo.revision
@@ -190,6 +192,10 @@ function applyTarget(d: Record<string, any>) {
   sp.output.layout = layout.value
   sp.output.repo = { ...(sp.output.repo || {}), url: repoURL.value || undefined, revision: revision.value || undefined }
   if (tool.value === 'argocd') sp.output.argocd = { ...(sp.output.argocd || {}), pattern: pattern.value }
+  if (tool.value === 'flux') {
+    if (existingFlux.value) sp.output.flux = { ...(sp.output.flux || {}), install: false }
+    else if (sp.output.flux) delete sp.output.flux.install
+  }
   sp.environments = envs.value.filter(e => e.name).map(e => ({
     name: e.name,
     ...(e.cluster && { cluster: { context: e.cluster } }),
@@ -475,6 +481,7 @@ const toolItems = [
             <UFormField v-if="tool === 'argocd'" label="Argo CD pattern" class="mt-4">
               <USelect v-model="pattern" :items="[{ label: 'App of apps', value: 'app-of-apps' }, { label: 'ApplicationSet', value: 'applicationset' }, { label: 'Single Application', value: 'single' }]" class="w-full" />
             </UFormField>
+            <USwitch v-if="tool === 'flux'" v-model="existingFlux" class="mt-4" label="Use the existing Flux" description="The target clusters already run Flux: add the apps to it instead of installing Flux." />
             <USwitch v-model="adopt" class="mt-4" label="Take over in place" description="The target already runs these objects (the source cluster itself): sync without recreating anything." />
           </UCard>
 

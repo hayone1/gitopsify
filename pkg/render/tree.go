@@ -29,7 +29,16 @@ type Tree struct {
 	// environment): each gets the manifest of its files, so a checkout of
 	// that repository alone knows what an earlier run generated.
 	roots []string
+	// guards stop Write from removing files that a cluster still needs.
+	guards []func(removed map[string]bool) error
+	// charts are directories of charts whose version follows their files.
+	charts []string
 }
+
+// Guard adds a check of what an earlier run generated, against what this tree
+// would remove. Write fails with the error it returns, unless
+// WriteOptions.IgnoreGuards is set.
+func (t *Tree) Guard(check func(removed map[string]bool) error) { t.guards = append(t.guards, check) }
 
 // NewTree returns an empty tree.
 func NewTree() *Tree { return &Tree{files: map[string][]byte{}} }
@@ -95,6 +104,9 @@ type WriteOptions struct {
 	// and overwrites files there that it didn't write unless Unmanaged
 	// says otherwise.
 	Force bool
+	// IgnoreGuards allows removing files whose objects a GitOps tool still
+	// deploys from the repository (Tree.Guard).
+	IgnoreGuards bool
 	// Edited is what happens to generated files changed by hand since
 	// gitopsify wrote them: MergeOverwrite (default), MergeKeep or
 	// MergeFail. Kept files are reported and stay as they are.
@@ -292,6 +304,21 @@ func (t *Tree) Write(dir string, o WriteOptions) (*WriteResult, error) {
 			}
 		}
 	}
+	if !o.IgnoreGuards && root != nil {
+		removed := map[string]bool{}
+		for p := range st.files {
+			if _, again := t.files[p]; !again {
+				if _, err := root.Stat(p); err == nil {
+					removed[p] = true
+				}
+			}
+		}
+		for _, check := range t.guards {
+			if err := check(removed); err != nil {
+				return nil, fmt.Errorf("%s: nothing written: %w", dir, err)
+			}
+		}
+	}
 	if !st.found && !o.Force && root != nil {
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
@@ -322,11 +349,15 @@ func (t *Tree) Write(dir string, o WriteOptions) (*WriteResult, error) {
 		p    string
 		data []byte
 	}
+	charts := t.chartVersions(root, st.files)
 	var writes []write
 	owned := map[string]bool{} // the new manifest
 	sums, encrypt := map[string]string{}, map[string]string{}
 	for _, p := range paths {
 		data := t.files[p]
+		if b, ok := charts[p]; ok {
+			data = b
+		}
 		old, exists := read(p)
 		if matchAny(keep, p) {
 			if exists {

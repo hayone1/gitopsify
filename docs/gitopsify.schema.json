@@ -664,7 +664,13 @@
             "flux": {
               "additionalProperties": false,
               "properties": {
+                "install": {
+                  "type": "boolean"
+                },
                 "interval": {
+                  "type": "string"
+                },
+                "name": {
                   "type": "string"
                 },
                 "namespace": {
@@ -1685,7 +1691,13 @@
                 "flux": {
                   "additionalProperties": false,
                   "properties": {
+                    "install": {
+                      "type": "boolean"
+                    },
                     "interval": {
+                      "type": "string"
+                    },
+                    "name": {
                       "type": "string"
                     },
                     "namespace": {

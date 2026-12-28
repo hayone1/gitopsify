@@ -71,7 +71,9 @@ func Run(ctx context.Context, o Options) error {
 		o.Timeout = 15 * time.Minute
 	}
 	if o.Config.Output.Tool != config.ToolNone {
-		if err := CheckExisting(ctx, o); err != nil {
+		quiet := o
+		quiet.Log = nil // callers that check first have shown the warnings
+		if err := CheckExisting(ctx, quiet); err != nil {
 			return err
 		}
 	}
@@ -79,6 +81,9 @@ func Run(ctx context.Context, o Options) error {
 	case config.ToolArgoCD:
 		return argoCD(ctx, o)
 	case config.ToolFlux:
+		if !o.Config.Output.Flux.Installs() {
+			return connectFlux(ctx, o)
+		}
 		return flux(ctx, o)
 	}
 	return fmt.Errorf("--tool %s has nothing to bootstrap; apply the manifests with apply-%s.sh", o.Config.Output.Tool, o.Env.Name)
@@ -91,6 +96,9 @@ func rootFile(o Options) (string, error) {
 	root := filepath.Join(o.Dir, "argocd", o.Env.Name, "root.yaml")
 	if o.Config.Output.Tool == config.ToolFlux {
 		root = filepath.Join(o.Dir, "clusters", o.Env.Name, "flux-system", "gotk-sync.yaml")
+		if !o.Config.Output.Flux.Installs() {
+			root = filepath.Join(o.Dir, "clusters", o.Env.Name, "sync.yaml")
+		}
 	}
 	if _, err := os.Stat(root); err != nil {
 		return "", fmt.Errorf("%s is missing: generate environment %s into %s first (or pass the right -o)", root, o.Env.Name, o.Dir)
@@ -303,30 +311,9 @@ func flux(ctx context.Context, o Options) error {
 	if err := waitReady(ctx, c, f.Namespace, []string{"source-controller", "kustomize-controller", "helm-controller", "notification-controller"}, nil, o.Timeout); err != nil {
 		return err
 	}
-	data := map[string]any{}
-	g := o.Git
-	switch {
-	case g.SSHKeyFile != "":
-		key, err := os.ReadFile(g.SSHKeyFile)
-		if err != nil {
-			return err
-		}
-		data["identity"] = string(key)
-		if g.KnownHostsFile == "" {
-			//lint:ignore ST1005 a product name
-			return fmt.Errorf("Flux needs the Git server's host keys for SSH: pass --known-hosts (for example from ssh-keyscan)")
-		}
-		kh, err := os.ReadFile(g.KnownHostsFile)
-		if err != nil {
-			return err
-		}
-		data["known_hosts"] = string(kh)
-	case g.Password != "":
-		user := g.Username
-		if user == "" {
-			user = "git"
-		}
-		data["username"], data["password"] = user, g.Password
+	data, err := fluxCredentials(o.Git)
+	if err != nil {
+		return err
 	}
 	secret := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "v1", "kind": "Secret",
@@ -353,6 +340,36 @@ func flux(ctx context.Context, o Options) error {
 	sync := filepath.Join(o.Dir, "clusters", o.Env.Name, "flux-system", "gotk-sync.yaml")
 	o.log("applying %s", sync)
 	return applyFile(ctx, c, sync, kube.FieldManager)
+}
+
+// fluxCredentials returns the data of a GitRepository's Secret, empty without
+// credentials.
+func fluxCredentials(g GitCredentials) (map[string]any, error) {
+	data := map[string]any{}
+	switch {
+	case g.SSHKeyFile != "":
+		key, err := os.ReadFile(g.SSHKeyFile)
+		if err != nil {
+			return nil, err
+		}
+		data["identity"] = string(key)
+		if g.KnownHostsFile == "" {
+			//lint:ignore ST1005 a product name
+			return nil, fmt.Errorf("Flux needs the Git server's host keys for SSH: pass --known-hosts (for example from ssh-keyscan)")
+		}
+		kh, err := os.ReadFile(g.KnownHostsFile)
+		if err != nil {
+			return nil, err
+		}
+		data["known_hosts"] = string(kh)
+	case g.Password != "":
+		user := g.Username
+		if user == "" {
+			user = "git"
+		}
+		data["username"], data["password"] = user, g.Password
+	}
+	return data, nil
 }
 
 // fetch downloads a multi-document manifest.

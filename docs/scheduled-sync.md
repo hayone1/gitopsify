@@ -147,7 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.3.0-rc.3 sh
+      - run: curl -fsSL https://raw.githubusercontent.com/hayone1/gitopsify/main/install.sh | GITOPSIFY_VERSION=v0.3.0-rc.4 sh
       - name: Regenerate
         # actions/checkout left its credentials in the checkout: git pushes with them.
         env:
@@ -205,11 +205,13 @@ to everything you migrate, and watch the job's warnings.
 ### Clusters that Argo CD or Flux already manage
 
 Objects that are managed by Argo CD or Flux are skipped by default
-(`already-gitops-managed`). After a takeover, this would empty the repository.
+(`already-gitops-managed`). After a takeover, this would empty the repository, so `generate`
+stops with an error.
 
 To capture manual changes in such a cluster, generate with `--include-managed`. gitopsify
 removes the tracking labels that Argo CD and Flux add, so the pull request only shows the
-manual changes.
+manual changes. This also exports the objects that other repositories deploy, so leave
+them out, for example with `--exclude-app` or `--exclude-namespace`.
 
 ### Manual changes in the repository
 

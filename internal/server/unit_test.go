@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hayone1/gitopsify/pkg/config"
+	"github.com/hayone1/gitopsify/pkg/render"
 )
 
 func TestSealer(t *testing.T) {
@@ -386,5 +388,27 @@ func TestPrepareMigration(t *testing.T) {
 		if _, err := s.prepareMigration("apiVersion: gitopsify.io/v1alpha1\nkind: Migration\nmetadata: {name: m}\n"+cases[name], "dev", u); err != nil {
 			t.Errorf("%s with allowSecretValues: %v", name, err)
 		}
+	}
+}
+
+// A run after a takeover must not remove the apps that the cluster gets from
+// the repository.
+func TestRunsKeepTheOutputGuards(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &config.Config{}
+	first := render.NewTree()
+	first.Add("apps/shop/base/configmap-a.yaml", []byte("a: b\n"))
+	if _, err := first.Write(dir, writeOptions(cfg)); err != nil {
+		t.Fatal(err)
+	}
+	second := render.NewTree()
+	second.Guard(func(removed map[string]bool) error {
+		if removed["apps/shop/base/configmap-a.yaml"] {
+			return render.ErrOwnApps
+		}
+		return nil
+	})
+	if _, err := second.Write(dir, writeOptions(cfg)); !errors.Is(err, render.ErrOwnApps) {
+		t.Errorf("err = %v", err)
 	}
 }
