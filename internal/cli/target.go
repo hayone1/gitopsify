@@ -364,9 +364,17 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 	if cfg.Output.Tool == config.ToolNone {
 		return fmt.Errorf("--tool none has nothing to bootstrap; apply %s", filepath.Join(envDir(cfg, env.Name), "apply-"+env.Name+".sh"))
 	}
+	connect := cfg.Output.Tool == config.ToolFlux && !cfg.Output.Flux.Installs()
+	if connect && b.replace {
+		return fmt.Errorf("--replace-existing can't be used with output.flux.install: false (--existing-flux), which never replaces the existing Flux")
+	}
 	version, pinned := bootstrap.InstallVersion(cfg, env, envDir(cfg, env.Name))
 	if !pinned {
 		version += " (the version in the configuration; the repository doesn't name one)"
+	}
+	question := fmt.Sprintf("Install %s %s into %s and sync %s?", cfg.Output.Tool, version, c.Context, repoURLOf(cfg, env))
+	if connect {
+		question = fmt.Sprintf("Add %s to the Flux in %s?", repoURLOf(cfg, env), c.Context)
 	}
 	if err := checkInstall(cmd.Context(), c, cfg, env, b); err != nil {
 		return err
@@ -375,7 +383,7 @@ func runBootstrap(cmd *cobra.Command, o *options, u *ui.UI, cfg *config.Config, 
 		if b.replace {
 			u.Warn("--replace-existing: an Argo CD or Flux that is already there is replaced, and Flux deletes what it deployed from another repository")
 		}
-		ok, err := u.Confirm(fmt.Sprintf("Install %s %s into %s and sync %s?", cfg.Output.Tool, version, c.Context, repoURLOf(cfg, env)), "Context "+c.Context+" at "+c.Server, true)
+		ok, err := u.Confirm(question, "Context "+c.Context+" at "+c.Server, true)
 		if err != nil {
 			return err
 		}
@@ -439,7 +447,7 @@ func existingInstallHelp(err error, env string) error {
 	if existing.Tool == config.ToolArgoCD {
 		help = fmt.Sprintf("To use that Argo CD, add the repository to it and apply argocd/%s/root.yaml.", env)
 	} else {
-		help = "gitopsify can't add its apps to an existing Flux yet. Do not apply gotk-sync.yaml, because Flux would delete what it deploys now."
+		help = "To add the apps to that Flux, generate with --existing-flux into another output directory and repository. Do not apply gotk-sync.yaml, because Flux would delete what it deploys now."
 	}
 	if existing.Namespace == "" {
 		help += " To install over it, pass --replace-existing."
@@ -467,7 +475,11 @@ This command installs the pinned release, applies the settings that the
 generated apps need, adds the repository credentials, and applies the root
 object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
 
-If the cluster already has an Argo CD or Flux that gitopsify did not install, or a
+With --tool flux --existing-flux, the repository has no Flux installation. This
+command then only adds the repository to the Flux that the cluster already has
+(clusters/<env>/sync.yaml).
+
+Otherwise, if the cluster already has an Argo CD or Flux that gitopsify did not install, or a
 Flux that syncs another repository, the command fails without changing the cluster.
 
 It does not need access to the source cluster.`,

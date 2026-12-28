@@ -109,7 +109,7 @@ func ownTools(inv *model.Inventory, cfg *config.Config, env *config.Environment)
 	own := map[string]bool{}
 	for _, a := range inv.Apps {
 		own["Argo CD application "+group.Name(env.Name+"-"+a.Name)] = true
-		own["Flux Kustomization "+cfg.Output.Flux.Namespace+"/"+a.Name] = true
+		own["Flux Kustomization "+cfg.Output.Flux.Namespace+"/"+group.FluxName(cfg.Output.Flux, a.Name)] = true
 		if a.Release != nil {
 			own["Flux HelmRelease "+a.Release.Namespace+"/"+a.Name] = true
 			own["Helm release "+a.Release.Key()] = true
@@ -121,7 +121,7 @@ func ownTools(inv *model.Inventory, cfg *config.Config, env *config.Environment)
 	// The single pattern's one Application, Argo CD's root, and Flux's.
 	own["Argo CD application "+group.Name(env.Name+"-all")] = true
 	own["Argo CD application "+group.Name("gitopsify-"+env.Name)] = true
-	own["Flux Kustomization "+cfg.Output.Flux.Namespace+"/flux-system"] = true
+	own["Flux Kustomization "+cfg.Output.Flux.Namespace+"/"+cfg.Output.Flux.Name] = true
 	return own
 }
 

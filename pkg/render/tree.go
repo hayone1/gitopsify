@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -29,6 +31,18 @@ type Tree struct {
 	// environment): each gets the manifest of its files, so a checkout of
 	// that repository alone knows what an earlier run generated.
 	roots []string
+	// protected are files that stop Write if an earlier run generated them,
+	// with the reason.
+	protected map[string]string
+}
+
+// Protect makes Write fail, without Force, if an earlier run generated p,
+// because writing this tree would break what that run deployed.
+func (t *Tree) Protect(p, why string) {
+	if t.protected == nil {
+		t.protected = map[string]string{}
+	}
+	t.protected[path.Clean(p)] = why
 }
 
 // NewTree returns an empty tree.
@@ -289,6 +303,13 @@ func (t *Tree) Write(dir string, o WriteOptions) (*WriteResult, error) {
 		if prev, err := root.ReadFile(sourceFile); err == nil {
 			if p := strings.TrimSpace(string(prev)); p != "" && p != t.SourceID {
 				return nil, fmt.Errorf("%s was generated from another cluster (kube-system %s, this one is %s): check the context, or pass --force to replace it", dir, p, t.SourceID)
+			}
+		}
+	}
+	if !o.Force && root != nil {
+		for _, p := range slices.Sorted(maps.Keys(t.protected)) {
+			if _, err := root.Stat(p); err == nil && st.files[p] {
+				return nil, fmt.Errorf("%s exists: %s", filepath.Join(dir, filepath.FromSlash(p)), t.protected[p])
 			}
 		}
 	}

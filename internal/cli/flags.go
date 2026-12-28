@@ -95,6 +95,9 @@ type options struct {
 	unmanaged   string
 	argoVersion string
 	fluxVersion string
+	fluxExists  bool
+	fluxName    string
+	fluxNS      string
 	project     string
 	noAutoSync  bool
 	interactive bool
@@ -320,10 +323,13 @@ func (o *options) addOutput(fs *pflag.FlagSet) {
 	fs.StringVar(&o.unmanaged, "unmanaged", "", "what to do with files at output paths that gitopsify did not write: fail, overwrite or keep (default fail, or overwrite with --force)")
 	fs.StringVar(&o.argoVersion, "argocd-version", "", "Argo CD version to install (default "+config.DefaultArgoCDVersion+")")
 	fs.StringVar(&o.fluxVersion, "flux-version", "", "Flux version to install (default "+config.DefaultFluxVersion+")")
+	fs.BoolVar(&o.fluxExists, "existing-flux", false, "add the apps to a Flux that is already in the cluster instead of installing Flux")
+	fs.StringVar(&o.fluxName, "flux-name", "", "with --existing-flux: name of the GitRepository and root Kustomization, and prefix of the Kustomizations of the apps (default gitopsify)")
+	fs.StringVar(&o.fluxNS, "flux-namespace", "", "with --existing-flux: namespace of the existing Flux (default flux-system)")
 	fs.StringVar(&o.project, "project", "", "Argo CD project (default gitopsify)")
 	fs.BoolVar(&o.noAutoSync, "no-auto-sync", false, "do not enable automated sync for Argo CD Applications")
 	inGroup(fs, groupOutput, "output", "tool", "pattern", "layout", "repo-url", "revision", "repo-path", "env", "adopt",
-		"existing", "force", "keep", "edited", "unmanaged", "argocd-version", "flux-version", "project", "no-auto-sync")
+		"existing", "force", "keep", "edited", "unmanaged", "argocd-version", "flux-version", "existing-flux", "flux-name", "flux-namespace", "project", "no-auto-sync")
 	complete(fs, "edited", config.MergeOverwrite, config.MergeKeep, config.MergeFail)
 	complete(fs, "existing", config.ExistingInclude, config.ExistingSkipOwned, config.ExistingSkip)
 	complete(fs, "unmanaged", config.MergeFail, config.MergeOverwrite, config.MergeKeep)
@@ -517,6 +523,16 @@ func (o *options) apply(fs *pflag.FlagSet, cfg *config.Config) error {
 	}
 	if set("flux-version") {
 		out.Flux.Version = o.fluxVersion
+	}
+	if set("existing-flux") {
+		v := !o.fluxExists
+		out.Flux.Install = &v
+	}
+	if set("flux-name") {
+		out.Flux.Name = o.fluxName
+	}
+	if set("flux-namespace") {
+		out.Flux.Namespace = o.fluxNS
 	}
 	if set("project") {
 		out.ArgoCD.Project = o.project

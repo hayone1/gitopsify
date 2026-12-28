@@ -140,6 +140,7 @@ func (r *renderer) renderLayout(l layout) error {
 	if err != nil {
 		return err
 	}
+	r.protectManaged(l)
 	if r.usesSOPS() {
 		b, err := secrets.SOPSConfig(r.cfg.Secrets.SOPS)
 		if err != nil {

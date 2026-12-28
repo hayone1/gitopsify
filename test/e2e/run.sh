@@ -13,6 +13,9 @@
 #   flux      the same with Flux and Secrets sealed in-process
 #   sops      Flux with Secrets encrypted by sops and age
 #   upgrade   Argo CD and Flux go from an older version to the default one
+#   existing-flux    add the apps to a Flux that already syncs another repository
+#   existing-argocd  the same with Argo CD
+#   takeover-flux    an existing Flux takes over the source cluster
 #   takeover  Argo CD takes over the source cluster; no pod may restart except
 #             the drifted Helm release
 #
@@ -233,6 +236,94 @@ new_repo() {
   echo "http://$gw:$port/$1.git"
 }
 
+# fleet <cluster> <flux|argocd> sets up a repository that belongs to someone
+# else, which deploys team/legacy. Its app is called "cluster", like one of
+# gitopsify's.
+fleet() {
+  local url dir="$work/fleet-$2"
+  url=$(new_repo "fleet-$2")
+  mkdir -p "$dir/apps/cluster" "$dir/clusters/prod"
+  cat > "$dir/apps/cluster/legacy.yaml" <<EOF
+apiVersion: v1
+kind: Namespace
+metadata: {name: team}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: legacy, namespace: team}
+spec:
+  selector: {matchLabels: {app: legacy}}
+  template:
+    metadata: {labels: {app: legacy}}
+    spec:
+      containers: [{name: pause, image: "registry.k8s.io/pause:3.10"}]
+EOF
+  if [[ "$2" == flux ]]; then
+    cat > "$dir/clusters/prod/sync.yaml" <<EOF
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: {name: flux-system, namespace: flux-system}
+spec: {interval: 1m, url: "$url", ref: {branch: main}}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: flux-system, namespace: flux-system}
+spec: {interval: 1m, path: ./clusters/prod, prune: true, sourceRef: {kind: GitRepository, name: flux-system}}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: cluster, namespace: flux-system}
+spec: {interval: 1m, path: ./apps/cluster, prune: true, sourceRef: {kind: GitRepository, name: flux-system}}
+EOF
+  else
+    cat > "$dir/clusters/prod/sync.yaml" <<EOF
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: cluster, namespace: argocd}
+spec:
+  project: default
+  source: {repoURL: "$url", targetRevision: main, path: apps/cluster}
+  destination: {server: "https://kubernetes.default.svc", namespace: team}
+  syncPolicy: {automated: {prune: true, selfHeal: true}}
+EOF
+  fi
+  git -C "$dir" init -q -b main
+  git -C "$dir" add -A
+  git -C "$dir" -c user.name=e2e -c user.email=e2e@example.com commit -qm fleet
+  git -C "$dir" push -q "$url" main
+  kubectl --context "kind-$1" apply -f "$dir/clusters/prod/sync.yaml"
+  wait_for "the fleet repository's Deployment" 600 kubectl --context "kind-$1" -n team wait --for=condition=Available deploy/legacy --timeout=5s
+}
+legacy() { kubectl --context "kind-$1" -n team get deploy/legacy -o jsonpath='{.metadata.uid}'; }
+
+# install_flux <cluster> installs Flux the way a user without gitopsify does.
+install_flux() {
+  local version
+  version=$(sed -n 's/.*DefaultFluxVersion *= "\(.*\)"/\1/p' "$root/pkg/config/defaults.go")
+  curl -fsSL --retry 5 --retry-all-errors "https://github.com/fluxcd/flux2/releases/download/$version/install.yaml" -o "$work/flux-existing.yaml"
+  kubectl --context "kind-$1" apply --server-side -f "$work/flux-existing.yaml"
+  kubectl --context "kind-$1" wait --for=condition=Established crd -l app.kubernetes.io/part-of=flux --timeout=120s
+  kubectl --context "kind-$1" -n flux-system rollout status deploy --timeout=900s
+}
+
+# pods <cluster> lists those of the apps. Pods that are being deleted don't
+# count: they belong to an earlier rollout.
+pods() {
+  kubectl --context "kind-$1" get pods -A -o json |
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.namespace)/\(.metadata.name)=\(.metadata.uid)"' |
+    grep -Ev '^(kube-system|local-path-storage|argocd|flux-system)/|^shop/cleanup-' | sort
+}
+# same_pods compares pods-before.txt with pods-after.txt.
+same_pods() {
+  local restarted started
+  restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v -e '^podinfo/' -e '^shop/debug=' || true; })
+  # A new pod is a rollout too, even if the old one is still there.
+  started=$(comm -13 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v '^podinfo/' || true; })
+  [[ -z "$restarted$started" ]] || diff "$work/pods-before.txt" "$work/pods-after.txt" || true
+  [[ -z "$restarted" ]] || fail "pods restarted or deleted during the takeover: $restarted"
+  [[ -z "$started" ]] || fail "pods started during the takeover: $started"
+}
+
 if want plain; then
   log "plain Kustomize with the apply script"
   new_dst
@@ -426,7 +517,77 @@ if want upgrade; then
   (cd "$work" && g bootstrap -o upgrade-flux --yes --timeout 25m) || fail "bootstrap again after the update"
   pass "Flux: $from to $to from Git"
 fi
+if want existing-flux; then
+  log "add the apps to an existing Flux"
+  new_dst
+  install_flux "$dst"
+  fleet "$dst" flux
+  uid=$(legacy "$dst")
+  url=$(new_repo existing-flux)
+  (cd "$work" && g generate --context "kind-$src" --tool flux --existing-flux --env uat="kind-$dst" \
+    --repo-url "$url" --secrets local -o existing-flux --push)
+  kubectl --context "kind-$dst" create namespace shop
+  kubectl --context "kind-$dst" apply -f "$work/existing-flux/.secrets/shop/web-db.yaml"
+  controllers() { kubectl --context "kind-$dst" -n flux-system get deploy -o json | jq -c '[.items[] | [.metadata.name, .metadata.generation]]'; }
+  before=$(controllers)
+  (cd "$work" && g bootstrap -o existing-flux --yes --wait --wait-timeout 20m) || fail "bootstrap --wait"
+  (cd "$work" && g bootstrap -o existing-flux --yes --wait --wait-timeout 5m) || fail "bootstrap again"
+  sleep 130 # two more reconciliations of the other repository
+  [[ $(legacy "$dst") == "$uid" ]] || fail "the other repository's Deployment was replaced"
+  [[ $(kubectl --context "kind-$dst" -n flux-system get gitrepository flux-system -o jsonpath='{.spec.url}') == */fleet-flux.git ]] || fail "the existing GitRepository changed"
+  [[ $(kubectl --context "kind-$dst" -n flux-system get kustomization cluster -o jsonpath='{.spec.path}') == ./apps/cluster ]] || fail "the existing Kustomization changed"
+  kubectl --context "kind-$dst" -n flux-system wait --for=condition=Ready kustomization --all --timeout=300s
+  [[ $(controllers) == "$before" ]] || fail "bootstrap changed the Flux controllers"
+  pass "existing Flux: every app ready, the other repository untouched"
+fi
+
+if want existing-argocd; then
+  log "add the apps to an existing Argo CD"
+  new_dst
+  url=$(new_repo existing-argocd)
+  (cd "$work" && g generate --context "kind-$src" --tool argocd --env uat="kind-$dst" \
+    --repo-url "$url" --secrets local -o existing-argocd --push)
+  mirror_redis "$dst" "$work/existing-argocd"
+  kubectl --context "kind-$dst" create namespace argocd
+  kubectl --context "kind-$dst" -n argocd apply --server-side -f "$work/argocd-install.yaml"
+  kubectl --context "kind-$dst" -n argocd rollout status deploy --timeout=900s
+  mirror_used
+  fleet "$dst" argocd
+  uid=$(legacy "$dst")
+  refused existing-argocd "already has Argo CD in namespace argocd"
+  kubectl --context "kind-$dst" create namespace shop
+  kubectl --context "kind-$dst" apply -f "$work/existing-argocd/.secrets/shop/web-db.yaml"
+  # The steps of docs/gitops-tools.md.
+  kubectl --context "kind-$dst" -n argocd patch configmap argocd-cm --patch-file "$work/existing-argocd/argocd/bootstrap/argocd-cm.yaml"
+  kubectl --context "kind-$dst" apply -f "$work/existing-argocd/argocd/uat/root.yaml"
+  all_synced() {
+    (cd "$work" && g status -o existing-argocd --format json) > "$work/existing-status.json" || true
+    jq -e 'length >= 8 and all(.[]; .sync == "Synced")' "$work/existing-status.json"
+  }
+  wait_for "every application to sync" 1200 all_synced
+  [[ $(legacy "$dst") == "$uid" ]] || fail "the other repository's Deployment was replaced"
+  [[ $(kubectl --context "kind-$dst" -n argocd get application cluster -o jsonpath='{.status.sync.status}') == Synced ]] || fail "the existing Application is no longer synced"
+  pass "existing Argo CD: every app synced, the other repository untouched"
+fi
 kind delete cluster --name "$dst" >/dev/null 2>&1 || true
+
+if want takeover-flux; then
+  log "an existing Flux takes over the source cluster"
+  install_flux "$src"
+  fleet "$src" flux
+  url=$(new_repo takeover-flux)
+  (cd "$work" && g generate --context "kind-$src" --tool flux --existing-flux --adopt --env prod="kind-$src" \
+    --exclude-namespace team --repo-url "$url" -o takeover-flux --push)
+  pods "$src" > "$work/pods-before.txt"
+  (cd "$work" && g bootstrap -o takeover-flux --yes --wait --wait-timeout 20m) || fail "bootstrap --wait"
+  sleep 60 # rollouts that the last upgrade started
+  pods "$src" > "$work/pods-after.txt"
+  same_pods
+  # Generating again would leave out everything that Flux manages now.
+  if (cd "$work" && g generate -c takeover-flux/gitopsify.yaml -o takeover-flux) > "$work/again.log" 2>&1; then fail "generate removed the apps"; fi
+  grep -q -e "--include-managed" "$work/again.log" || fail "unexpected error: $(cat "$work/again.log")"
+  pass "takeover with Flux: no pod restarted except the drifted podinfo release"
+fi
 
 if want takeover; then
   log "Argo CD takes over the source cluster"
@@ -436,25 +597,14 @@ if want takeover; then
   (cd "$work" && g diff -c takeover/gitopsify.yaml --format json) > "$work/takeover-diff.json"
   changed=$(jq -r '[.[] | select(.action == "update")] | map(.object) | join(",")' "$work/takeover-diff.json")
   [[ "$changed" == "Deployment.apps/podinfo/podinfo" ]] || fail "takeover diff changed: $changed"
-  # Pods that are being deleted don't count: they belong to an earlier rollout.
-  pods() {
-    kubectl --context "kind-$src" get pods -A -o json |
-      jq -r '.items[] | select(.metadata.deletionTimestamp == null) | "\(.metadata.namespace)/\(.metadata.name)=\(.metadata.uid)"' |
-      grep -Ev '^(kube-system|local-path-storage|argocd)/|^shop/cleanup-' | sort
-  }
-  pods > "$work/pods-before.txt"
+  pods "$src" > "$work/pods-before.txt"
   (cd "$work" && g adopt -c takeover/gitopsify.yaml --helm-records backup-delete --yes --backup-dir helm-backup)
   ls "$work/helm-backup"/*/sh.helm.release.v1.* >/dev/null || fail "no Helm record backups"
   mirror_redis "$src" "$work/takeover"
   (cd "$work" && g bootstrap -o takeover --yes --timeout 25m --wait --wait-for synced --wait-timeout 20m) || fail "bootstrap --wait"
   mirror_used
-  pods > "$work/pods-after.txt"
-  restarted=$(comm -23 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v -e '^podinfo/' -e '^shop/debug=' || true; })
-  # A new pod is a rollout too, even if the old one is still there.
-  started=$(comm -13 "$work/pods-before.txt" "$work/pods-after.txt" | { grep -v '^podinfo/' || true; })
-  [[ -z "$restarted$started" ]] || diff "$work/pods-before.txt" "$work/pods-after.txt" || true
-  [[ -z "$restarted" ]] || fail "pods restarted or deleted during the takeover: $restarted"
-  [[ -z "$started" ]] || fail "pods started during the takeover: $started"
+  pods "$src" > "$work/pods-after.txt"
+  same_pods
   pass "takeover: no pod restarted except the drifted podinfo release"
 fi
 

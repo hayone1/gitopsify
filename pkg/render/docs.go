@@ -51,7 +51,11 @@ func (r *renderer) readme(l layout) []byte {
 			b.WriteString("argocd/<env>/all/             a Kustomization of every app; ordered by resource sync waves\n")
 		}
 	case config.ToolFlux:
-		b.WriteString("clusters/<env>/flux-system/   Flux install (pinned) and the root GitRepository/Kustomization\n")
+		if cfg.Output.Flux.Installs() {
+			b.WriteString("clusters/<env>/flux-system/   Flux install (pinned) and the root GitRepository/Kustomization\n")
+		} else {
+			b.WriteString("clusters/<env>/sync.yaml      the GitRepository and root Kustomization to add to the existing Flux\n")
+		}
 		b.WriteString("clusters/<env>/apps/          one Flux Kustomization per app, ordered with dependsOn\n")
 	default:
 		b.WriteString("apply-<env>.sh                applies every app in order with server-side apply\n")
@@ -103,8 +107,13 @@ func (r *renderer) bootstrapDocs(b *strings.Builder, l layout) {
 		}
 	case config.ToolFlux:
 		fmt.Fprintf(b, "Push this directory to `%s` (branch `%s`), then either run\n\n", l.repoURL, cfg.Output.Repo.Revision)
-		fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor use the Flux CLI, which reuses the same layout. Do not run these commands in a cluster that already has Flux: it would switch to this repository and delete what it deployed from its current one.\n\n", env)
-		fmt.Fprintf(b, "```sh\nflux bootstrap git --url=%s --branch=%s --path=%s\n```\n", FluxURL(l.repoURL), cfg.Output.Repo.Revision, r.repoPath(path.Join("clusters", env)))
+		if f := cfg.Output.Flux; !f.Installs() {
+			fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor add the repository to the existing Flux by hand. Create the Secret `%s` in the namespace `%s` with the credentials of the repository (`flux create secret git`), then apply the root objects, or commit them to the repository that Flux already syncs:\n\n", env, f.SecretName, f.Namespace)
+			fmt.Fprintf(b, "```sh\nkubectl apply -f %s\n```\n", "./"+path.Join("clusters", env, "sync.yaml"))
+		} else {
+			fmt.Fprintf(b, "```sh\ngitopsify bootstrap -c gitopsify.yaml --env %s\n```\n\nor use the Flux CLI, which reuses the same layout. Do not run these commands in a cluster that already has Flux: it would switch to this repository and delete what it deployed from its current one.\n\n", env)
+			fmt.Fprintf(b, "```sh\nflux bootstrap git --url=%s --branch=%s --path=%s\n```\n", FluxURL(l.repoURL), cfg.Output.Repo.Revision, r.repoPath(path.Join("clusters", env)))
+		}
 		if r.usesSOPS() {
 			fmt.Fprintf(b, "\nSecrets are SOPS-encrypted. Create the decryption key in the cluster before the first sync:\n\n```sh\nkubectl -n %s create secret generic %s --from-file=age.agekey=<your age key file>\n```\n", cfg.Output.Flux.Namespace, cfg.Secrets.SOPS.DecryptionSecret)
 		}

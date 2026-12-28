@@ -1,0 +1,25 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: gitopsify
+  namespace: flux-system
+spec:
+  interval: 1m
+  ref:
+    branch: main
+  secretRef:
+    name: gitopsify
+  url: https://github.com/acme/gitops.git
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: gitopsify
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./migrated/clusters/prod/apps
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: gitopsify

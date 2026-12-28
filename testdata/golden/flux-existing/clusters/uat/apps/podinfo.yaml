@@ -1,0 +1,20 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: gitopsify-podinfo
+  namespace: flux-system
+  labels:
+    gitopsify.io/wave: w0
+spec:
+  dependsOn:
+    - name: gitopsify-cluster
+  interval: 10m
+  path: ./migrated/apps/podinfo/envs/uat
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: gitopsify
+    namespace: flux-system
+  timeout: 5m
+  wait: false

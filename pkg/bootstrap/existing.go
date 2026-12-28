@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -45,6 +46,10 @@ func CheckExisting(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
+	if o.Config.Output.Tool == config.ToolFlux && !o.Config.Output.Flux.Installs() {
+		_, err := checkConnect(ctx, o, root)
+		return err
+	}
 	tool, namespace := o.Config.Output.Tool, o.Config.Output.ArgoCD.Namespace
 	connected := false // the cluster's Flux already syncs this repository
 	if tool == config.ToolFlux {
@@ -62,9 +67,13 @@ func CheckExisting(ctx context.Context, o Options) error {
 	if err != nil {
 		return fmt.Errorf("looking for an existing installation: %w", err)
 	}
+	// One marked Deployment is enough: Flux creates those that it adds itself.
+	ours := slices.ContainsFunc(list.Items, func(d appsv1.Deployment) bool {
+		return d.Namespace == namespace && installs(tool, &d) && managedByGitopsify(d.ManagedFields)
+	})
 	for i := range list.Items {
 		d := &list.Items[i]
-		if !installs(tool, d) || (d.Namespace == namespace && (o.ReplaceExisting || connected || appliedByGitopsify(d))) {
+		if !installs(tool, d) || (d.Namespace == namespace && (o.ReplaceExisting || connected || ours)) {
 			continue
 		}
 		name := "Argo CD"
@@ -92,11 +101,11 @@ func installs(tool string, d *appsv1.Deployment) bool {
 	return d.Name == "argocd-repo-server" || (partOf == "argocd" && component == "repo-server")
 }
 
-// appliedByGitopsify looks for the server-side apply of an earlier bootstrap.
+// managedByGitopsify looks for the server-side apply of an earlier bootstrap.
 // It stays there when Flux updates itself, because Flux applies most fields
 // with the same values.
-func appliedByGitopsify(d *appsv1.Deployment) bool {
-	for _, f := range d.ManagedFields {
+func managedByGitopsify(fields []metav1.ManagedFieldsEntry) bool {
+	for _, f := range fields {
 		if f.Manager == kube.FieldManager && f.Operation == metav1.ManagedFieldsOperationApply {
 			return true
 		}

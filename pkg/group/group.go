@@ -63,6 +63,16 @@ func Name(s string) string {
 	return n
 }
 
+// FluxName is the name of an app's Flux Kustomization. In a Flux that has other
+// Kustomizations, names such as "cluster" would replace theirs, so it gets the
+// name of the root objects as a prefix there.
+func FluxName(f config.Flux, app string) string {
+	if f.Installs() {
+		return app
+	}
+	return Name(f.Name + "-" + app)
+}
+
 // Run groups the included objects of the inventory into apps.
 func Run(inv *model.Inventory, cfg *config.Config) error {
 	apps := map[string]*model.App{}

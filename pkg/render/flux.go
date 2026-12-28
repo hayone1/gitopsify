@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/hayone1/gitopsify/pkg/config"
+	"github.com/hayone1/gitopsify/pkg/group"
 	"github.com/hayone1/gitopsify/pkg/model"
 )
 
@@ -39,11 +40,20 @@ func (r *renderer) renderFlux(l layout) error {
 func (r *renderer) fluxEnv(l layout, env config.Environment) error {
 	f := r.cfg.Output.Flux
 	clusterDir := path.Join("clusters", env.Name)
-	sysDir := path.Join(clusterDir, "flux-system")
+	gotkSync, sync := l.file(clusterDir, "flux-system", "gotk-sync.yaml"), l.file(clusterDir, "sync.yaml")
+	// An existing Flux only gets the apps: the root objects are next to them,
+	// so that they can also be managed from the repository Flux already syncs.
+	file, rootPath, other := gotkSync, clusterDir, sync
+	if !f.Installs() {
+		file, rootPath, other = sync, path.Join(clusterDir, "apps"), gotkSync
+	}
+	r.tree.Protect(other, "it was generated with another output.flux.install (--existing-flux). "+
+		"If a cluster syncs this repository, changing it makes Flux delete the apps. Use another output directory and repository, "+
+		"or pass --force if no cluster syncs it yet")
 
 	git := map[string]any{
 		"apiVersion": "source.toolkit.fluxcd.io/v1", "kind": "GitRepository",
-		"metadata": map[string]any{"name": "flux-system", "namespace": f.Namespace},
+		"metadata": map[string]any{"name": f.Name, "namespace": f.Namespace},
 		"spec": map[string]any{
 			"interval":  "1m",
 			"url":       FluxURL(l.repoURL),
@@ -53,19 +63,21 @@ func (r *renderer) fluxEnv(l layout, env config.Environment) error {
 	}
 	root := map[string]any{
 		"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
-		"metadata": map[string]any{"name": "flux-system", "namespace": f.Namespace},
+		"metadata": map[string]any{"name": f.Name, "namespace": f.Namespace},
 		"spec": map[string]any{
 			"interval":  f.Interval,
-			"path":      "./" + r.repoPath(clusterDir),
+			"path":      "./" + r.repoPath(rootPath),
 			"prune":     true,
-			"sourceRef": map[string]any{"kind": "GitRepository", "name": "flux-system"},
+			"sourceRef": map[string]any{"kind": "GitRepository", "name": f.Name},
 		},
 	}
-	if err := r.tree.AddYAML(l.file(sysDir, "gotk-sync.yaml"), git, root); err != nil {
+	if err := r.tree.AddYAML(file, git, root); err != nil {
 		return err
 	}
-	if err := r.tree.AddYAML(l.file(sysDir, "kustomization.yaml"), kustomization([]string{FluxInstallURL(f.Version), "gotk-sync.yaml"}, nil)); err != nil {
-		return err
+	if f.Installs() {
+		if err := r.tree.AddYAML(l.file(clusterDir, "flux-system", "kustomization.yaml"), kustomization([]string{FluxInstallURL(f.Version), "gotk-sync.yaml"}, nil)); err != nil {
+			return err
+		}
 	}
 
 	// Apps that others depend on are waited for, so dependents only start
@@ -85,12 +97,12 @@ func (r *renderer) fluxEnv(l layout, env config.Environment) error {
 			"path":          "./" + r.repoPath(l.appEnv(app.Name, env.Name)),
 			"prune":         config.True(f.Prune, true),
 			"wait":          waited[app.Name],
-			"sourceRef":     map[string]any{"kind": "GitRepository", "name": "flux-system", "namespace": f.Namespace},
+			"sourceRef":     map[string]any{"kind": "GitRepository", "name": f.Name, "namespace": f.Namespace},
 		}
 		if ds := deps[app.Name]; len(ds) > 0 {
 			var list []any
 			for _, d := range ds {
-				list = append(list, map[string]any{"name": d})
+				list = append(list, map[string]any{"name": group.FluxName(f, d)})
 			}
 			spec["dependsOn"] = list
 		}
@@ -100,7 +112,7 @@ func (r *renderer) fluxEnv(l layout, env config.Environment) error {
 		k := map[string]any{
 			"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization",
 			"metadata": map[string]any{
-				"name": app.Name, "namespace": f.Namespace,
+				"name": group.FluxName(f, app.Name), "namespace": f.Namespace,
 				"labels": map[string]any{LabelWave: WaveLabel(app.Wave)},
 			},
 			"spec": spec,
@@ -208,7 +220,7 @@ func (r *renderer) fluxHelmApp(l layout, a *model.App) error {
 		spec["chart"] = map[string]any{"spec": map[string]any{
 			"chart":             "./" + r.repoPath(c.chartPath),
 			"reconcileStrategy": "Revision",
-			"sourceRef":         map[string]any{"kind": "GitRepository", "name": "flux-system", "namespace": f.Namespace},
+			"sourceRef":         map[string]any{"kind": "GitRepository", "name": f.Name, "namespace": f.Namespace},
 		}}
 	case c.oci:
 		src := map[string]any{

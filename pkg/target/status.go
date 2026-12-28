@@ -363,7 +363,8 @@ func applicationStatus(u *unstructured.Unstructured) AppStatus {
 
 func fluxStatus(ctx context.Context, cfg *config.Config, env *config.Environment, c *kube.Client, dir string) ([]AppStatus, error) {
 	ns := cfg.Output.Flux.Namespace
-	want := map[string]bool{"flux-system": true}
+	root := cfg.Output.Flux.Name
+	want := map[string]bool{root: true}
 	for _, n := range declared(filepath.Join(dir, "clusters", env.Name, "apps"), "Kustomization") {
 		want[n] = true
 	}
@@ -378,7 +379,10 @@ func fluxStatus(ctx context.Context, cfg *config.Config, env *config.Environment
 	apps := map[string]bool{}
 	for i := range list.Items {
 		u := &list.Items[i]
-		if !want[u.GetName()] && u.GetLabels()["gitopsify.io/wave"] == "" {
+		// Apps that are no longer in the repository are listed until they are
+		// pruned, but not those of another repository gitopsify generated.
+		old := u.GetLabels()["gitopsify.io/wave"] != "" && (cfg.Output.Flux.Installs() || u.GetLabels()["kustomize.toolkit.fluxcd.io/name"] == root)
+		if !want[u.GetName()] && !old {
 			continue
 		}
 		delete(want, u.GetName())

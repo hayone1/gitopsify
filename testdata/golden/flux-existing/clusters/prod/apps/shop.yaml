@@ -1,0 +1,21 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: gitopsify-shop
+  namespace: flux-system
+  labels:
+    gitopsify.io/wave: w0
+spec:
+  dependsOn:
+    - name: gitopsify-cluster
+    - name: gitopsify-crds
+  interval: 10m
+  path: ./migrated/apps/shop/envs/prod
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: gitopsify
+    namespace: flux-system
+  timeout: 5m
+  wait: false
