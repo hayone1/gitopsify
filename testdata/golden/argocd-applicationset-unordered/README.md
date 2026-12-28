@@ -37,7 +37,7 @@ Push this directory to `https://github.com/acme/gitops.git` (branch `main`), the
 gitopsify bootstrap -c gitopsify.yaml --env uat
 ```
 
-or do the same by hand:
+or do the same by hand. If the cluster already has Argo CD, only add the repository to it and apply `root.yaml`.
 
 ```sh
 kubectl apply --server-side -k ./argocd/bootstrap

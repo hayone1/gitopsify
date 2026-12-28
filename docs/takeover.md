@@ -57,6 +57,10 @@ Flux HelmReleases continue to use the records, so `adopt` does not change them.
 
 ## 4. Bootstrap and verify
 
+If the cluster already has Argo CD or Flux, read
+[Clusters that already have Argo CD or Flux](gitops-tools.md#clusters-that-already-have-argo-cd-or-flux)
+first.
+
 Save the pod UIDs, run `bootstrap`, and compare the UIDs afterwards:
 
 ```sh

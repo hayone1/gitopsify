@@ -50,9 +50,13 @@ type Options struct {
 	Git GitCredentials
 	// SOPSAgeKeyFile is loaded as Flux's decryption key.
 	SOPSAgeKeyFile string
-	Timeout        time.Duration
-	Log            func(format string, args ...any)
-	HTTPClient     *http.Client
+	// ReplaceExisting installs over an Argo CD or Flux that gitopsify didn't
+	// install in the same namespace, instead of failing with an
+	// ExistingInstallError.
+	ReplaceExisting bool
+	Timeout         time.Duration
+	Log             func(format string, args ...any)
+	HTTPClient      *http.Client
 }
 
 func (o *Options) log(format string, args ...any) {
@@ -66,19 +70,9 @@ func Run(ctx context.Context, o Options) error {
 	if o.Timeout == 0 {
 		o.Timeout = 15 * time.Minute
 	}
-	// The file that hands the cluster to the tool, checked before
-	// installing anything: a missing one (another -o, an environment
-	// renamed, no generate yet) would show only after the install.
-	var root string
-	switch o.Config.Output.Tool {
-	case config.ToolArgoCD:
-		root = filepath.Join(o.Dir, "argocd", o.Env.Name, "root.yaml")
-	case config.ToolFlux:
-		root = filepath.Join(o.Dir, "clusters", o.Env.Name, "flux-system", "gotk-sync.yaml")
-	}
-	if root != "" {
-		if _, err := os.Stat(root); err != nil {
-			return fmt.Errorf("%s is missing: generate environment %s into %s first (or pass the right -o)", root, o.Env.Name, o.Dir)
+	if o.Config.Output.Tool != config.ToolNone {
+		if err := CheckExisting(ctx, o); err != nil {
+			return err
 		}
 	}
 	switch o.Config.Output.Tool {
@@ -88,6 +82,20 @@ func Run(ctx context.Context, o Options) error {
 		return flux(ctx, o)
 	}
 	return fmt.Errorf("--tool %s has nothing to bootstrap; apply the manifests with apply-%s.sh", o.Config.Output.Tool, o.Env.Name)
+}
+
+// rootFile returns the file that hands the cluster to the tool. It is checked
+// before installing anything: a missing one (another -o, an environment
+// renamed, no generate yet) would show only after the install.
+func rootFile(o Options) (string, error) {
+	root := filepath.Join(o.Dir, "argocd", o.Env.Name, "root.yaml")
+	if o.Config.Output.Tool == config.ToolFlux {
+		root = filepath.Join(o.Dir, "clusters", o.Env.Name, "flux-system", "gotk-sync.yaml")
+	}
+	if _, err := os.Stat(root); err != nil {
+		return "", fmt.Errorf("%s is missing: generate environment %s into %s first (or pass the right -o)", root, o.Env.Name, o.Dir)
+	}
+	return root, nil
 }
 
 // InstallVersion returns the version of Argo CD or Flux that Run installs: the

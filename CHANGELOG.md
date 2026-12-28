@@ -45,6 +45,12 @@ releases can contain breaking changes. These are listed under "Changed".
 - `bootstrap` installs the version that the repository pins. It waits until the updates of
   the controllers that the apps need, including Argo CD's Redis, are complete, and
   retries failed downloads.
+- `bootstrap` fails if the cluster has an Argo CD or Flux that it did not install, or a
+  Flux that syncs another repository. Pass `--replace-existing` to install over
+  one in the same namespace.
+  Earlier versions replaced the existing installation. With Flux, that could also delete
+  what it had deployed
+  ([docs](https://github.com/hayone1/gitopsify/blob/main/docs/gitops-tools.md#clusters-that-already-have-argo-cd-or-flux)).
 - Overlays are now strategic merge patches. Items removed from a list for one
   environment stay removed.
 - gitopsify no longer regenerates an output directory from a different cluster

@@ -150,7 +150,8 @@ and healthy.
 For an SSH repository URL, use `--ssh-key` and `--known-hosts` instead of `--git-token`.
 
 If your organization already runs Argo CD, skip `bootstrap` and apply `root.yaml` to it
-yourself.
+yourself. See
+[Clusters that already have Argo CD or Flux](gitops-tools.md#clusters-that-already-have-argo-cd-or-flux).
 
 ## 8. Check the status
 

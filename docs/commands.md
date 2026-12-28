@@ -161,6 +161,9 @@ This command installs the pinned release, applies the settings that the
 generated apps need, adds the repository credentials, and applies the root
 object (argocd/<env>/root.yaml or clusters/<env>/flux-system).
 
+If the cluster already has an Argo CD or Flux that gitopsify did not install, or a
+Flux that syncs another repository, the command fails without changing the cluster.
+
 It does not need access to the source cluster.
 ```
 
@@ -184,6 +187,7 @@ Usage: `gitopsify bootstrap [flags]`
 | `--git-token` |  | password or token for an HTTPS repository (or $GITOPSIFY_GIT_TOKEN) |
 | `--git-username` |  | username for an HTTPS repository (default git) |
 | `--known-hosts` |  | known_hosts file for the Git server, e.g. from ssh-keyscan. Required for Flux over SSH, and for Argo CD if the host is not GitHub, GitLab, Bitbucket or Azure DevOps |
+| `--replace-existing` |  | install over an Argo CD or Flux in the same namespace that gitopsify did not install. A Flux that syncs another repository then deletes the objects that it deployed from there |
 | `--sops-age-key` |  | age key file that Flux uses to decrypt SOPS files |
 | `--ssh-key` |  | private key file for an SSH repository |
 | `--timeout` | `15m0s` | maximum time to wait for Argo CD or Flux to start, including image pulls |
@@ -1132,6 +1136,7 @@ Usage: `gitopsify migrate [flags]`
 | `--git-token` |  | password or token for an HTTPS repository (or $GITOPSIFY_GIT_TOKEN) |
 | `--git-username` |  | username for an HTTPS repository (default git) |
 | `--known-hosts` |  | known_hosts file for the Git server, e.g. from ssh-keyscan. Required for Flux over SSH, and for Argo CD if the host is not GitHub, GitLab, Bitbucket or Azure DevOps |
+| `--replace-existing` |  | install over an Argo CD or Flux in the same namespace that gitopsify did not install. A Flux that syncs another repository then deletes the objects that it deployed from there |
 | `--sops-age-key` |  | age key file that Flux uses to decrypt SOPS files |
 | `--ssh-key` |  | private key file for an SSH repository |
 | `--timeout` | `15m0s` | maximum time to wait for Argo CD or Flux to start, including image pulls |

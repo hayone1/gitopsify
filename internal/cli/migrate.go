@@ -50,6 +50,16 @@ set.`,
 			if _, err := writeOutput(u, cfg, res, o.force); err != nil {
 				return err
 			}
+			if cfg.Output.Tool != config.ToolNone && !skipBootstrap {
+				// Before the push: a Flux in the cluster could sync this repository.
+				c, err := targetClient(o, cfg, env)
+				if err != nil {
+					return err
+				}
+				if err := checkInstall(cmd.Context(), c, cfg, env, b); err != nil {
+					return err
+				}
+			}
 			if g.commit || g.push || cfg.Output.Tool != config.ToolNone {
 				g.commit = true
 				if err := publish(u, cfg, g); err != nil {
